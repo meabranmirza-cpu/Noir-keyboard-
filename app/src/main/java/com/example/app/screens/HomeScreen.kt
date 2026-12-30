@@ -1,0 +1,535 @@
+package com.example.app.screens
+
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import android.view.inputmethod.InputMethodManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.app.ImeStatus
+import com.example.app.components.IosGroupedCard
+import com.example.app.components.IosNavigationRow
+import com.example.app.components.IosRowDivider
+import com.example.app.components.IosSectionHeader
+import com.example.data.ClipboardItemEntity
+import com.example.data.InputFieldType
+import com.example.data.KeyboardLanguage
+import com.example.data.KeyboardSettings
+import com.example.data.OneHandedMode
+import com.example.data.PersonalWordEntity
+import com.example.data.TabletLayoutMode
+import com.example.data.TextReplacementEntity
+import com.example.ime.PreviewEditorController
+import com.example.ime.ui.KeyboardSurface
+import com.example.ui.theme.BanglaFontFamily
+import com.example.ui.theme.InterFontFamily
+import com.example.ui.theme.IosGreenLight
+import com.example.ui.theme.IosOrangeLight
+
+@Suppress("DEPRECATION")
+@Composable
+fun HomeScreen(
+    settings: KeyboardSettings,
+    imeStatus: ImeStatus,
+    personalWords: List<PersonalWordEntity>,
+    replacements: List<TextReplacementEntity>,
+    clipboardItems: List<ClipboardItemEntity>,
+    onOpenSettingsTab: () -> Unit,
+    onOpenLiquidGlass: () -> Unit,
+    onOpenAppearance: () -> Unit,
+    onOpenLanguages: () -> Unit,
+    onOpenPrivacy: () -> Unit,
+    onToggleLanguage: (KeyboardLanguage) -> Unit,
+    onSetOneHanded: (OneHandedMode) -> Unit,
+    onSetTabletLayout: (TabletLayoutMode) -> Unit,
+    onRefreshStatus: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    val previewController = remember { PreviewEditorController() }
+
+    LaunchedEffect(settings, personalWords, replacements) {
+        previewController.syncConfig(
+            settings = settings,
+            personalWords = personalWords,
+            replacements = replacements
+        )
+    }
+
+    var showEmbeddedPreview by remember { mutableStateOf(true) }
+    var systemFieldText by remember { mutableStateOf("") }
+    val isReady = imeStatus.isEnabled && imeStatus.isSelected
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(bottom = 28.dp)
+    ) {
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 640.dp)
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.keyflow_icon_fg_1798665835301),
+                            contentDescription = "Keyflow icon",
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        )
+                        Column {
+                            Text(
+                                text = "Keyflow",
+                                style = MaterialTheme.typography.displaySmall,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Text(
+                                text = "English & বাংলা • On-device IME",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isReady) IosGreenLight.copy(alpha = 0.16f) else IosOrangeLight.copy(alpha = 0.16f)
+                    ) {
+                        Text(
+                            text = if (isReady) "Active" else "Setup",
+                            color = if (isReady) IosGreenLight else IosOrangeLight,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2-Step Activation Card
+        item {
+            IosSectionHeader("Setup Android Keyboard")
+            IosGroupedCard {
+                SetupStepRow(
+                    step = "1",
+                    title = "Enable Keyflow Keyboard",
+                    subtitle = if (imeStatus.isEnabled) "Enabled in Android Settings" else "Turn on Keyflow in On-screen keyboards",
+                    completed = imeStatus.isEnabled,
+                    buttonText = if (imeStatus.isEnabled) "Manage" else "Enable",
+                    tag = "enable_ime_button",
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                        }
+                    }
+                )
+                IosRowDivider()
+                SetupStepRow(
+                    step = "2",
+                    title = "Switch Input Method",
+                    subtitle = if (imeStatus.isSelected) "Keyflow is your active keyboard" else "Choose Keyflow from the picker",
+                    completed = imeStatus.isSelected,
+                    buttonText = if (imeStatus.isSelected) "Switch" else "Select",
+                    tag = "select_ime_button",
+                    onClick = {
+                        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                        imm?.showInputMethodPicker()
+                        onRefreshStatus()
+                    }
+                )
+            }
+        }
+
+        // Embedded Fully Interactive Keyboard Preview
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 16.dp, top = 20.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "INTERACTIVE PREVIEW",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    letterSpacing = 0.6.sp
+                )
+                Text(
+                    text = if (showEmbeddedPreview) "Hide" else "Show",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showEmbeddedPreview = !showEmbeddedPreview }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+
+            AnimatedVisibility(visible = showEmbeddedPreview) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                ) {
+                    Column {
+                        // Field type chips
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(
+                                listOf(
+                                    InputFieldType.TEXT to "Text",
+                                    InputFieldType.EMAIL to "Email",
+                                    InputFieldType.URL to "URL",
+                                    InputFieldType.PASSWORD to "Password",
+                                    InputFieldType.PHONE to "Phone",
+                                    InputFieldType.NUMBER to "Number",
+                                    InputFieldType.DECIMAL to "Decimal"
+                                )
+                            ) { (type, label) ->
+                                FilterChip(
+                                    selected = previewController.fieldType == type,
+                                    onClick = { previewController.setEditorFieldType(type) },
+                                    label = { Text(label, fontSize = 12.sp) }
+                                )
+                            }
+                        }
+
+                        // Real interactive preview text editor with cursor, selection & Clear button
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                                .padding(bottom = 10.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.background)
+                                .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 42.dp, max = 110.dp)
+                            ) {
+                                if (previewController.textValue.text.isEmpty()) {
+                                    Text(
+                                        text = if (previewController.activeLanguage == KeyboardLanguage.BANGLA) {
+                                            "নিচের কীবোর্ডে ট্যাপ করে লিখুন…"
+                                        } else {
+                                            "Tap keys below, long-press, or swipe to type…"
+                                        },
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontFamily = if (previewController.activeLanguage == KeyboardLanguage.BANGLA) BanglaFontFamily else InterFontFamily
+                                    )
+                                }
+                                BasicTextField(
+                                    value = previewController.textValue,
+                                    onValueChange = previewController::updateFieldValueFromEditor,
+                                    textStyle = TextStyle(
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        fontSize = 16.sp,
+                                        fontFamily = if (previewController.activeLanguage == KeyboardLanguage.BANGLA) BanglaFontFamily else InterFontFamily
+                                    ),
+                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    visualTransformation = if (previewController.fieldType == InputFieldType.PASSWORD) {
+                                        PasswordVisualTransformation()
+                                    } else {
+                                        VisualTransformation.None
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("preview_text_field")
+                                )
+                            }
+                            if (previewController.textValue.text.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .clickable { previewController.clearText() }
+                                        .testTag("clear_preview_button"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Clear,
+                                        contentDescription = "Clear preview text",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        KeyboardSurface(
+                            state = previewController.toUiState(settings, clipboardItems),
+                            onKeyPress = previewController::onKeyPress,
+                            onAlternateSelected = previewController::onAlternateSelected,
+                            onSwipeTrailCompleted = previewController::onSwipeTrailCompleted,
+                            onSuggestionSelected = previewController::onSuggestionSelected,
+                            onUndoCorrection = previewController::onUndoAutoCorrection,
+                            onEmojiSelected = previewController::onEmojiSelected,
+                            onToggleEmoji = previewController::toggleEmoji,
+                            onToggleClipboard = previewController::toggleClipboard,
+                            onToggleTextEdit = previewController::toggleTextEdit,
+                            onTextEditAction = { action ->
+                                previewController.onTextEditAction(
+                                    action = action,
+                                    systemClipboardText = clipboardManager.getText()?.text,
+                                    onWriteClipboard = { copied -> clipboardManager.setText(AnnotatedString(copied)) }
+                                )
+                            },
+                            onCloseOverlay = previewController::closeOverlay,
+                            onClipboardPaste = previewController::onClipboardPaste,
+                            onClipboardPin = {},
+                            onClipboardDelete = {},
+                            onClipboardClear = {},
+                            onVoiceClick = {},
+                            onToggleOneHanded = {
+                                val next = when (settings.oneHandedMode) {
+                                    OneHandedMode.OFF -> OneHandedMode.RIGHT
+                                    OneHandedMode.RIGHT -> OneHandedMode.LEFT
+                                    OneHandedMode.LEFT -> OneHandedMode.OFF
+                                }
+                                onSetOneHanded(next)
+                            },
+                            onSetOneHanded = onSetOneHanded,
+                            onSetTabletLayout = onSetTabletLayout,
+                            onOpenSettings = onOpenSettingsTab,
+                            onSwitchLanguageLongPress = { previewController.setLanguageMenuVisible(true) },
+                            onSelectLanguage = previewController::selectLanguage,
+                            onDismissLanguageMenu = { previewController.setLanguageMenuVisible(false) },
+                            onSpaceDragStart = previewController::onSpaceDragStart,
+                            onSpaceDragDelta = previewController::onSpaceDragDelta,
+                            onSpaceDragEnd = previewController::onSpaceDragEnd,
+                            applyNavigationBarInsets = false,
+                            modifier = Modifier.clip(RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp))
+                        )
+                    }
+                }
+            }
+        }
+
+        // Real System Input Field Test
+        item {
+            IosSectionHeader("Test System Keyboard")
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = systemFieldText,
+                        onValueChange = { systemFieldText = it },
+                        placeholder = { Text("Tap here to test the active Android IME") },
+                        singleLine = false,
+                        maxLines = 3,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("system_ime_test_field")
+                    )
+                    Text(
+                        text = if (isReady) {
+                            "Keyflow is active! Try typing English, Bangla, or double-tap space."
+                        } else {
+                            "Enable & select Keyflow in Step 1 & 2 to test it system-wide."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontSize = 12.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        // Quick Actions
+        item {
+            IosSectionHeader("Quick Customize")
+            IosGroupedCard {
+                IosNavigationRow(
+                    title = "Themes & Liquid Glass",
+                    value = settings.activeThemePreset.label,
+                    icon = Icons.Rounded.TouchApp,
+                    iconBg = Color(0xFF5AC8FA),
+                    onClick = onOpenLiquidGlass
+                )
+                IosRowDivider()
+                IosNavigationRow(
+                    title = "Appearance & Size",
+                    value = settings.appearanceMode.label,
+                    icon = Icons.Rounded.Palette,
+                    iconBg = Color(0xFF007AFF),
+                    onClick = onOpenAppearance
+                )
+                IosRowDivider()
+                IosNavigationRow(
+                    title = "Languages",
+                    value = settings.enabledLanguages.joinToString(", ") { it.displayName },
+                    icon = Icons.Rounded.Language,
+                    iconBg = Color(0xFF34C759),
+                    onClick = onOpenLanguages
+                )
+                IosRowDivider()
+                IosNavigationRow(
+                    title = "Privacy & Permissions",
+                    value = "Local only",
+                    icon = Icons.Rounded.Security,
+                    iconBg = Color(0xFF5856D6),
+                    onClick = onOpenPrivacy
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetupStepRow(
+    step: String,
+    title: String,
+    subtitle: String,
+    completed: Boolean,
+    buttonText: String,
+    tag: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (completed) {
+            Icon(
+                imageVector = Icons.Rounded.CheckCircle,
+                contentDescription = "Completed",
+                tint = IosGreenLight,
+                modifier = Modifier.size(28.dp)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = step,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                fontSize = 12.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Button(
+            onClick = onClick,
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (completed) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primary,
+                contentColor = if (completed) MaterialTheme.colorScheme.onSurface else Color.White
+            ),
+            modifier = Modifier.testTag(tag)
+        ) {
+            Text(text = buttonText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}

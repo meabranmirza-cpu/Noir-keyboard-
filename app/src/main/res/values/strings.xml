@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Keyflow</string>
+    <string name="ime_label">Keyflow Keyboard</string>
+    <string name="subtype_en_us">English (US)</string>
+    <string name="subtype_bn_bd">Bangla (বাংলা)</string>
+    <string name="settings_title">Keyflow Settings</string>
+</resources>

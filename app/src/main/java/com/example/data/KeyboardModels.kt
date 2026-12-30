@@ -1,0 +1,191 @@
+package com.example.data
+
+enum class AppearanceMode(val label: String) {
+    AUTOMATIC("Automatic"),
+    LIGHT("Light"),
+    DARK("Dark")
+}
+
+enum class GlassStyle(val label: String, val description: String) {
+    LIQUID_GLASS("Liquid Glass", "Translucent layered glass with specular highlights & depth"),
+    SUBTLE_GLASS("Subtle Glass", "Lighter translucency and softer reflections"),
+    CLASSIC("Classic", "Solid iOS-style surfaces for maximum contrast & speed")
+}
+
+enum class KeyboardThemePreset(
+    val label: String,
+    val subtitle: String,
+    val forcesDark: Boolean?,
+    val recommendedGlass: GlassStyle
+) {
+    LIQUID_GLASS("Liquid Glass", "Adaptive layered iOS translucency", null, GlassStyle.LIQUID_GLASS),
+    CLASSIC_LIGHT("Classic Light", "Crisp solid daylight iPhone keys", false, GlassStyle.CLASSIC),
+    CLASSIC_DARK("Classic Dark", "Balanced low-glare graphite keys", true, GlassStyle.CLASSIC),
+    CRYSTAL_GLASS("Crystal Glass", "Bright crisp rim-lit refractive glass", null, GlassStyle.LIQUID_GLASS),
+    FROSTED_GLASS("Frosted Glass", "Diffused velvety translucent matte", null, GlassStyle.SUBTLE_GLASS),
+    SOFT_TRANSLUCENT("Soft Translucent", "Airy tinted glass with gentle depth", null, GlassStyle.SUBTLE_GLASS),
+    MINIMAL_MONOCHROME("Minimal Mono", "Pure high-precision monochrome", null, GlassStyle.CLASSIC),
+    DEEP_AMOLED("Deep AMOLED", "True OLED black with crisp outlines", true, GlassStyle.CLASSIC),
+    SOFT_NEUTRAL("Soft Neutral", "Warm stone and sand daylight tone", false, GlassStyle.SUBTLE_GLASS),
+    CUSTOM_GRADIENT("Custom Gradient", "Curated multi-stop atmospheric wash", null, GlassStyle.LIQUID_GLASS)
+}
+
+enum class GradientPalette(
+    val label: String,
+    val lightStops: List<Long>,
+    val darkStops: List<Long>,
+    val accentHex: Long
+) {
+    AURORA("Aurora", listOf(0xFFE3ECFA, 0xFFD9E3F5, 0xFFCFD8EE), listOf(0xFF1A2540, 0xFF161D33, 0xFF111626), 0xFF0A84FF),
+    OCEAN("Ocean", listOf(0xFFDDF1F4, 0xFFCFE8ED, 0xFFC2DDE6), listOf(0xFF112A32, 0xFF0E2128, 0xFF0B181E), 0xFF00A8B5),
+    ROSE_DUSK("Rose Dusk", listOf(0xFFF6E6EC, 0xFFEDD9E2, 0xFFE3CBD7), listOf(0xFF331D29, 0xFF281620, 0xFF1E1019), 0xFFFF375F),
+    INDIGO("Indigo", listOf(0xFFE6E4F8, 0xFFDAD7F2, 0xFFCCC9E8), listOf(0xFF211E3D, 0xFF191730, 0xFF131124), 0xFF5E5CE6),
+    SAGE("Sage", listOf(0xFFE3F0E8, 0xFFD6E6DD, 0xFFC9DCD2), listOf(0xFF182A22, 0xFF13221C, 0xFF0E1914), 0xFF30B350),
+    GRAPHITE("Graphite", listOf(0xFFE6E8EC, 0xFFD9DCE2, 0xFFCFD2D9), listOf(0xFF27292E, 0xFF1D1F24, 0xFF15161A), 0xFF8E8E93)
+}
+
+data class CustomThemeRecord(
+    val id: String,
+    val name: String,
+    val basePreset: KeyboardThemePreset,
+    val appearanceMode: AppearanceMode,
+    val glassStyle: GlassStyle,
+    val glassIntensity: Float,
+    val glassTransparency: Float,
+    val keySurfaceOpacity: Float,
+    val backgroundOpacity: Float,
+    val glassBlurIntensity: Float,
+    val glassReflectionIntensity: Float,
+    val glassShadowDepth: Float,
+    val glassHighlightIntensity: Float,
+    val cornerRadiusDp: Float,
+    val customGradientIndex: Int
+)
+
+enum class TabletLayoutMode(val label: String) {
+    STANDARD("Docked"),
+    FLOATING("Floating"),
+    SPLIT("Split")
+}
+
+enum class KeyboardLanguage(val code: String, val displayName: String, val nativeName: String, val spaceLabel: String) {
+    ENGLISH("en_US", "English", "English (US)", "space"),
+    BANGLA("bn_BD", "Bangla", "বাংলা", "স্পেস")
+}
+
+enum class OneHandedMode(val label: String) {
+    OFF("Off"),
+    LEFT("Left"),
+    RIGHT("Right")
+}
+
+enum class KeyboardLayoutMode {
+    ALPHA,
+    NUMBERS,
+    SYMBOLS,
+    EMOJI,
+    CLIPBOARD,
+    TEXT_EDIT,
+    NUMBER_PAD
+}
+
+enum class ShiftState {
+    OFF,
+    SHIFTED,
+    CAPS_LOCK
+}
+
+enum class BanglaLayer {
+    PRIMARY,
+    SHIFTED
+}
+
+enum class InputFieldType {
+    TEXT,
+    PASSWORD,
+    EMAIL,
+    URL,
+    NUMBER,
+    PHONE,
+    DECIMAL,
+    SEARCH,
+    MULTI_LINE
+}
+
+enum class ReturnAction(val label: String, val isPrimaryBlue: Boolean) {
+    RETURN("return", false),
+    GO("go", true),
+    SEARCH("search", true),
+    SEND("send", true),
+    NEXT("next", true),
+    DONE("done", true),
+    NEW_LINE("return", false)
+}
+
+data class KeyboardSettings(
+    // Appearance & Liquid Glass
+    val appearanceMode: AppearanceMode = AppearanceMode.AUTOMATIC,
+    val activeThemePreset: KeyboardThemePreset = KeyboardThemePreset.LIQUID_GLASS,
+    val activeCustomThemeId: String? = null,
+    val savedCustomThemes: List<CustomThemeRecord> = emptyList(),
+    val customGradientIndex: Int = 0,
+    val glassStyle: GlassStyle = GlassStyle.LIQUID_GLASS,
+    val glassIntensity: Float = 0.72f,
+    val glassTransparency: Float = 0.62f,
+    val keySurfaceOpacity: Float = 0.90f,
+    val backgroundOpacity: Float = 0.92f,
+    val glassBlurIntensity: Float = 0.60f,
+    val glassReflectionIntensity: Float = 0.65f,
+    val glassShadowDepth: Float = 0.58f,
+    val glassHighlightIntensity: Float = 0.72f,
+    val cornerRadiusDp: Float = 7.0f,
+    val animationIntensity: Float = 0.85f,
+    // Accessibility
+    val reduceTransparency: Boolean = false,
+    val reduceMotion: Boolean = false,
+    val highContrast: Boolean = false,
+    // Languages
+    val enabledLanguages: List<KeyboardLanguage> = listOf(KeyboardLanguage.ENGLISH, KeyboardLanguage.BANGLA),
+    val activeLanguage: KeyboardLanguage = KeyboardLanguage.ENGLISH,
+    // Feedback
+    val soundEnabled: Boolean = true,
+    val soundVolume: Float = 0.45f,
+    val hapticsEnabled: Boolean = true,
+    val hapticStrength: Float = 0.5f,
+    val specialKeyFeedback: Boolean = true,
+    // Typing & Smart Features
+    val autoCorrectionEnabled: Boolean = true,
+    val autoCapitalizationEnabled: Boolean = true,
+    val capsLockEnabled: Boolean = true,
+    val doubleSpacePeriodEnabled: Boolean = true,
+    val smartPunctuationEnabled: Boolean = true,
+    val swipeTypingEnabled: Boolean = true,
+    val predictiveTextEnabled: Boolean = true,
+    val inlinePredictionsEnabled: Boolean = true,
+    val personalizedLearningEnabled: Boolean = true,
+    val characterPreviewEnabled: Boolean = true,
+    val longPressAlternatesEnabled: Boolean = true,
+    // Layout
+    val keyboardHeightScale: Float = 1.0f, // 0.85f .. 1.25f
+    val oneHandedMode: OneHandedMode = OneHandedMode.OFF,
+    val tabletLayoutMode: TabletLayoutMode = TabletLayoutMode.STANDARD,
+    // Emoji, Clipboard & Voice
+    val showEmojiKey: Boolean = true,
+    val showSkinToneHints: Boolean = true,
+    val emojiSuggestionsEnabled: Boolean = true,
+    val clipboardHistoryEnabled: Boolean = true,
+    val clipboardMaxItems: Int = 20,
+    val voiceTypingEnabled: Boolean = true,
+    val showToolbar: Boolean = true,
+    val recentEmojis: List<String> = listOf("😀", "😂", "❤️", "👍", "🙏", "🎉", "🔥", "✨", "😊", "🥰", "👏", "🤝")
+)
+
+data class EditorContext(
+    val fieldType: InputFieldType = InputFieldType.TEXT,
+    val returnAction: ReturnAction = ReturnAction.RETURN,
+    val isPasswordOrSensitive: Boolean = false,
+    val allowSuggestions: Boolean = true,
+    val allowAutoCapitalize: Boolean = true,
+    val allowAutoCorrect: Boolean = true,
+    val allowPersonalizedLearning: Boolean = true
+)

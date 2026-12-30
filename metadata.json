@@ -1,0 +1,6 @@
+{
+  "name": "Keyflow",
+  "description": "An iOS-inspired Android keyboard with English and Bangla typing, emoji, predictive text, autocorrect, and local-first privacy.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

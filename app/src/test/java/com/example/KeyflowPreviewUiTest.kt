@@ -1,0 +1,189 @@
+package com.example
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import com.example.data.KeyboardLanguage
+import com.example.data.KeyboardLayoutMode
+import com.example.data.KeyboardSettings
+import com.example.data.ShiftState
+import com.example.ime.PreviewEditorController
+import com.example.ime.ui.KeyboardSurface
+import com.example.ui.theme.KeyflowTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class KeyflowPreviewUiTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private fun setPreviewContent(
+        controller: PreviewEditorController,
+        settings: KeyboardSettings = KeyboardSettings()
+    ) {
+        composeRule.setContent {
+            LaunchedEffect(settings) { controller.syncConfig(settings) }
+            KeyflowTheme {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    BasicTextField(
+                        value = controller.textValue,
+                        onValueChange = controller::updateFieldValueFromEditor,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("preview_text_field")
+                    )
+                    KeyboardSurface(
+                        state = controller.toUiState(settings, emptyList()),
+                        onKeyPress = controller::onKeyPress,
+                        onAlternateSelected = controller::onAlternateSelected,
+                        onSwipeTrailCompleted = controller::onSwipeTrailCompleted,
+                        onSuggestionSelected = controller::onSuggestionSelected,
+                        onUndoCorrection = controller::onUndoAutoCorrection,
+                        onEmojiSelected = controller::onEmojiSelected,
+                        onToggleEmoji = controller::toggleEmoji,
+                        onToggleClipboard = controller::toggleClipboard,
+                        onToggleTextEdit = controller::toggleTextEdit,
+                        onTextEditAction = { controller.onTextEditAction(it) },
+                        onCloseOverlay = controller::closeOverlay,
+                        onClipboardPaste = controller::onClipboardPaste,
+                        onClipboardPin = {},
+                        onClipboardDelete = {},
+                        onClipboardClear = {},
+                        onVoiceClick = {},
+                        onToggleOneHanded = {},
+                        onSetOneHanded = {},
+                        onOpenSettings = {},
+                        onSwitchLanguageLongPress = { controller.setLanguageMenuVisible(true) },
+                        onSelectLanguage = controller::selectLanguage,
+                        onDismissLanguageMenu = { controller.setLanguageMenuVisible(false) },
+                        onSpaceDragStart = controller::onSpaceDragStart,
+                        onSpaceDragDelta = controller::onSpaceDragDelta,
+                        onSpaceDragEnd = controller::onSpaceDragEnd,
+                        applyNavigationBarInsets = false
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun touchTappingAllCoreKeysInsertsAndDeletesTextInPreview() {
+        val controller = PreviewEditorController()
+        setPreviewContent(controller)
+
+        // Real pointer down/up touch injection directly tests the unified KeyboardGrid dispatcher
+        listOf("en_h", "en_e", "en_l", "en_l", "en_o").forEach { id ->
+            composeRule.onNodeWithTag("key_$id").performTouchInput { click() }
+        }
+        composeRule.waitForIdle()
+        assertEquals("Hello", controller.textValue.text)
+
+        // Space + Shift + letter + Backspace
+        composeRule.onNodeWithTag("key_space").performTouchInput { click() }
+        composeRule.onNodeWithTag("key_shift").performTouchInput { click() }
+        assertEquals(ShiftState.SHIFTED, controller.shiftState)
+        composeRule.onNodeWithTag("key_en_w").performTouchInput { click() }
+        composeRule.onNodeWithTag("key_en_o").performTouchInput { click() }
+        composeRule.waitForIdle()
+        assertEquals("Hello Wo", controller.textValue.text)
+
+        composeRule.onNodeWithTag("key_backspace").performTouchInput { click() }
+        composeRule.waitForIdle()
+        assertEquals("Hello W", controller.textValue.text)
+
+        // Enter inserts newline and re-enables auto-cap
+        composeRule.onNodeWithTag("key_return").performTouchInput { click() }
+        composeRule.waitForIdle()
+        assertEquals("Hello W\n", controller.textValue.text)
+        assertEquals(ShiftState.SHIFTED, controller.shiftState)
+
+        // Numbers & Symbols switch via touch
+        composeRule.onNodeWithTag("key_mode_left").performTouchInput { click() }
+        composeRule.waitForIdle()
+        assertEquals(KeyboardLayoutMode.NUMBERS, controller.layoutMode)
+        composeRule.onNodeWithTag("key_num_5").performTouchInput { click() }
+
+        composeRule.onNodeWithTag("key_to_symbols").performTouchInput { click() }
+        composeRule.waitForIdle()
+        assertEquals(KeyboardLayoutMode.SYMBOLS, controller.layoutMode)
+        composeRule.onNodeWithTag("key_sym1_[").performTouchInput { click() }
+        composeRule.waitForIdle()
+        assertEquals("Hello W\n5[", controller.textValue.text)
+
+        // Return to Alpha and switch to Bangla via Globe key
+        composeRule.onNodeWithTag("key_mode_left").performTouchInput { click() }
+        composeRule.onNodeWithTag("key_globe").performTouchInput { click() }
+        composeRule.waitForIdle()
+        assertEquals(KeyboardLanguage.BANGLA, controller.activeLanguage)
+        composeRule.onNodeWithTag("key_bn_ক").performTouchInput { click() }
+        composeRule.waitForIdle()
+        assertEquals("Hello W\n5[ক", controller.textValue.text)
+    }
+
+    @Test
+    fun everyEnglishLetterKeyRespondsToTouchInput() {
+        val controller = PreviewEditorController()
+        setPreviewContent(controller)
+        // Turn off auto-cap so all 26 keys emit predictable lowercase letters
+        composeRule.onNodeWithTag("key_shift").performTouchInput { click() }
+        val alphabet = ('a'..'z').toList()
+        alphabet.forEach { ch ->
+            composeRule.onNodeWithTag("key_en_$ch").performTouchInput { click() }
+        }
+        composeRule.waitForIdle()
+        assertEquals(alphabet.joinToString(""), controller.textValue.text)
+    }
+
+    @Test
+    fun accessibilityClickAndLongPressAlternatesWork() {
+        val controller = PreviewEditorController()
+        setPreviewContent(controller)
+
+        // TalkBack / semantics click path
+        composeRule.onNodeWithTag("key_en_a").performClick()
+        composeRule.onNodeWithTag("key_en_b").performClick()
+        composeRule.waitForIdle()
+        assertEquals("Ab", controller.textValue.text)
+
+        // Long-press on 'e' opens alternates and releases first alternate ('è')
+        composeRule.onNodeWithTag("key_en_e").performTouchInput {
+            longClick(durationMillis = 650L)
+        }
+        composeRule.waitForIdle()
+        assertTrue("Expected accented 'è' in '${controller.textValue.text}'", controller.textValue.text.endsWith("è"))
+    }
+
+    @Test
+    fun keyboardRemainsInteractiveAcrossCustomGradientAndAmoledThemes() {
+        val controller = PreviewEditorController()
+        val settings = KeyboardSettings(
+            activeThemePreset = com.example.data.KeyboardThemePreset.CUSTOM_GRADIENT,
+            customGradientIndex = 2,
+            cornerRadiusDp = 12f
+        )
+        setPreviewContent(controller, settings)
+        composeRule.onNodeWithTag("key_en_k").performTouchInput { click() }
+        composeRule.onNodeWithTag("key_en_e").performTouchInput { click() }
+        composeRule.onNodeWithTag("key_en_y").performTouchInput { click() }
+        composeRule.waitForIdle()
+        assertEquals("Key", controller.textValue.text)
+    }
+}

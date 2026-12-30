@@ -1,0 +1,471 @@
+package com.example.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+import java.io.IOException
+
+private val Context.keyboardDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "keyflow_preferences"
+)
+
+class KeyboardPreferences(private val context: Context) {
+
+    private object Keys {
+        val APPEARANCE = stringPreferencesKey("appearance_mode")
+        val THEME_PRESET = stringPreferencesKey("theme_preset")
+        val ACTIVE_CUSTOM_THEME_ID = stringPreferencesKey("active_custom_theme_id")
+        val SAVED_CUSTOM_THEMES = stringPreferencesKey("saved_custom_themes")
+        val CUSTOM_GRADIENT_INDEX = intPreferencesKey("custom_gradient_index")
+        val GLASS_STYLE = stringPreferencesKey("glass_style")
+        val GLASS_INTENSITY = floatPreferencesKey("glass_intensity")
+        val GLASS_TRANSPARENCY = floatPreferencesKey("glass_transparency")
+        val KEY_SURFACE_OPACITY = floatPreferencesKey("key_surface_opacity")
+        val BACKGROUND_OPACITY = floatPreferencesKey("background_opacity")
+        val GLASS_BLUR = floatPreferencesKey("glass_blur_intensity")
+        val GLASS_REFLECTION = floatPreferencesKey("glass_reflection_intensity")
+        val GLASS_SHADOW = floatPreferencesKey("glass_shadow_depth")
+        val GLASS_HIGHLIGHT = floatPreferencesKey("glass_highlight_intensity")
+        val CORNER_RADIUS_DP = floatPreferencesKey("corner_radius_dp")
+        val ANIM_INTENSITY = floatPreferencesKey("animation_intensity")
+        val REDUCE_TRANSPARENCY = booleanPreferencesKey("reduce_transparency")
+        val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
+        val HIGH_CONTRAST = booleanPreferencesKey("high_contrast")
+        val ENABLED_LANGUAGES = stringPreferencesKey("enabled_languages")
+        val ACTIVE_LANGUAGE = stringPreferencesKey("active_language")
+        val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
+        val SOUND_VOLUME = floatPreferencesKey("sound_volume")
+        val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
+        val HAPTIC_STRENGTH = floatPreferencesKey("haptic_strength")
+        val SPECIAL_KEY_FEEDBACK = booleanPreferencesKey("special_key_feedback")
+        val AUTO_CORRECTION = booleanPreferencesKey("auto_correction")
+        val AUTO_CAP = booleanPreferencesKey("auto_capitalization")
+        val CAPS_LOCK = booleanPreferencesKey("caps_lock_enabled")
+        val DOUBLE_SPACE_PERIOD = booleanPreferencesKey("double_space_period")
+        val SMART_PUNCTUATION = booleanPreferencesKey("smart_punctuation")
+        val SWIPE_TYPING = booleanPreferencesKey("swipe_typing")
+        val PREDICTIVE_TEXT = booleanPreferencesKey("predictive_text")
+        val INLINE_PREDICTIONS = booleanPreferencesKey("inline_predictions")
+        val PERSONALIZED_LEARNING = booleanPreferencesKey("personalized_learning")
+        val CHAR_PREVIEW = booleanPreferencesKey("char_preview")
+        val LONG_PRESS_ALTS = booleanPreferencesKey("long_press_alts")
+        val HEIGHT_SCALE = floatPreferencesKey("height_scale")
+        val ONE_HANDED_MODE = stringPreferencesKey("one_handed_mode")
+        val TABLET_LAYOUT_MODE = stringPreferencesKey("tablet_layout_mode")
+        val SHOW_EMOJI_KEY = booleanPreferencesKey("show_emoji_key")
+        val SHOW_SKIN_TONE_HINTS = booleanPreferencesKey("show_skin_tone_hints")
+        val EMOJI_SUGGESTIONS = booleanPreferencesKey("emoji_suggestions")
+        val CLIPBOARD_ENABLED = booleanPreferencesKey("clipboard_enabled")
+        val CLIPBOARD_MAX_ITEMS = intPreferencesKey("clipboard_max_items")
+        val VOICE_TYPING = booleanPreferencesKey("voice_typing")
+        val SHOW_TOOLBAR = booleanPreferencesKey("show_toolbar")
+        val RECENT_EMOJIS = stringPreferencesKey("recent_emojis")
+    }
+
+    val settingsFlow: Flow<KeyboardSettings> = context.keyboardDataStore.data
+        .catch { e ->
+            if (e is IOException) emit(emptyPreferences())
+            else throw e
+        }
+        .map { prefs ->
+            val appearance = prefs[Keys.APPEARANCE]
+                ?.let { runCatching { AppearanceMode.valueOf(it) }.getOrNull() }
+                ?: AppearanceMode.AUTOMATIC
+
+            val glassStyle = prefs[Keys.GLASS_STYLE]
+                ?.let { runCatching { GlassStyle.valueOf(it) }.getOrNull() }
+                ?: GlassStyle.LIQUID_GLASS
+
+            val enabledLangs = prefs[Keys.ENABLED_LANGUAGES]
+                ?.split(",")
+                ?.mapNotNull { code -> KeyboardLanguage.entries.firstOrNull { it.name == code } }
+                ?.takeIf { it.isNotEmpty() }
+                ?: listOf(KeyboardLanguage.ENGLISH, KeyboardLanguage.BANGLA)
+
+            val activeLang = prefs[Keys.ACTIVE_LANGUAGE]
+                ?.let { code -> KeyboardLanguage.entries.firstOrNull { it.name == code } }
+                ?.takeIf { it in enabledLangs }
+                ?: enabledLangs.first()
+
+            val oneHanded = prefs[Keys.ONE_HANDED_MODE]
+                ?.let { runCatching { OneHandedMode.valueOf(it) }.getOrNull() }
+                ?: OneHandedMode.OFF
+
+            val tabletMode = prefs[Keys.TABLET_LAYOUT_MODE]
+                ?.let { runCatching { TabletLayoutMode.valueOf(it) }.getOrNull() }
+                ?: TabletLayoutMode.STANDARD
+
+            val recentEmojis = prefs[Keys.RECENT_EMOJIS]
+                ?.split("\u001F")
+                ?.filter { it.isNotBlank() }
+                ?.takeIf { it.isNotEmpty() }
+                ?: KeyboardSettings().recentEmojis
+
+            val themePreset = prefs[Keys.THEME_PRESET]
+                ?.let { runCatching { KeyboardThemePreset.valueOf(it) }.getOrNull() }
+                ?: KeyboardThemePreset.LIQUID_GLASS
+
+            val savedCustomThemes = decodeCustomThemes(prefs[Keys.SAVED_CUSTOM_THEMES].orEmpty())
+
+            KeyboardSettings(
+                appearanceMode = appearance,
+                activeThemePreset = themePreset,
+                activeCustomThemeId = prefs[Keys.ACTIVE_CUSTOM_THEME_ID]?.takeIf { it.isNotBlank() },
+                savedCustomThemes = savedCustomThemes,
+                customGradientIndex = (prefs[Keys.CUSTOM_GRADIENT_INDEX] ?: 0).coerceIn(0, GradientPalette.entries.lastIndex),
+                glassStyle = glassStyle,
+                glassIntensity = (prefs[Keys.GLASS_INTENSITY] ?: 0.72f).coerceIn(0f, 1f),
+                glassTransparency = (prefs[Keys.GLASS_TRANSPARENCY] ?: 0.62f).coerceIn(0f, 1f),
+                keySurfaceOpacity = (prefs[Keys.KEY_SURFACE_OPACITY] ?: 0.90f).coerceIn(0.60f, 1.0f),
+                backgroundOpacity = (prefs[Keys.BACKGROUND_OPACITY] ?: 0.92f).coerceIn(0.55f, 1.0f),
+                glassBlurIntensity = (prefs[Keys.GLASS_BLUR] ?: 0.60f).coerceIn(0f, 1f),
+                glassReflectionIntensity = (prefs[Keys.GLASS_REFLECTION] ?: 0.65f).coerceIn(0f, 1f),
+                glassShadowDepth = (prefs[Keys.GLASS_SHADOW] ?: 0.58f).coerceIn(0f, 1f),
+                glassHighlightIntensity = (prefs[Keys.GLASS_HIGHLIGHT] ?: 0.72f).coerceIn(0f, 1f),
+                cornerRadiusDp = (prefs[Keys.CORNER_RADIUS_DP] ?: 7.0f).coerceIn(4f, 14f),
+                animationIntensity = (prefs[Keys.ANIM_INTENSITY] ?: 0.85f).coerceIn(0f, 1f),
+                reduceTransparency = prefs[Keys.REDUCE_TRANSPARENCY] ?: false,
+                reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
+                highContrast = prefs[Keys.HIGH_CONTRAST] ?: false,
+                enabledLanguages = enabledLangs,
+                activeLanguage = activeLang,
+                soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
+                soundVolume = (prefs[Keys.SOUND_VOLUME] ?: 0.45f).coerceIn(0.1f, 1.0f),
+                hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
+                hapticStrength = (prefs[Keys.HAPTIC_STRENGTH] ?: 0.5f).coerceIn(0.1f, 1.0f),
+                specialKeyFeedback = prefs[Keys.SPECIAL_KEY_FEEDBACK] ?: true,
+                autoCorrectionEnabled = prefs[Keys.AUTO_CORRECTION] ?: true,
+                autoCapitalizationEnabled = prefs[Keys.AUTO_CAP] ?: true,
+                capsLockEnabled = prefs[Keys.CAPS_LOCK] ?: true,
+                doubleSpacePeriodEnabled = prefs[Keys.DOUBLE_SPACE_PERIOD] ?: true,
+                smartPunctuationEnabled = prefs[Keys.SMART_PUNCTUATION] ?: true,
+                swipeTypingEnabled = prefs[Keys.SWIPE_TYPING] ?: true,
+                predictiveTextEnabled = prefs[Keys.PREDICTIVE_TEXT] ?: true,
+                inlinePredictionsEnabled = prefs[Keys.INLINE_PREDICTIONS] ?: true,
+                personalizedLearningEnabled = prefs[Keys.PERSONALIZED_LEARNING] ?: true,
+                characterPreviewEnabled = prefs[Keys.CHAR_PREVIEW] ?: true,
+                longPressAlternatesEnabled = prefs[Keys.LONG_PRESS_ALTS] ?: true,
+                keyboardHeightScale = (prefs[Keys.HEIGHT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.25f),
+                oneHandedMode = oneHanded,
+                tabletLayoutMode = tabletMode,
+                showEmojiKey = prefs[Keys.SHOW_EMOJI_KEY] ?: true,
+                showSkinToneHints = prefs[Keys.SHOW_SKIN_TONE_HINTS] ?: true,
+                emojiSuggestionsEnabled = prefs[Keys.EMOJI_SUGGESTIONS] ?: true,
+                clipboardHistoryEnabled = prefs[Keys.CLIPBOARD_ENABLED] ?: true,
+                clipboardMaxItems = (prefs[Keys.CLIPBOARD_MAX_ITEMS] ?: 20).coerceIn(5, 50),
+                voiceTypingEnabled = prefs[Keys.VOICE_TYPING] ?: true,
+                showToolbar = prefs[Keys.SHOW_TOOLBAR] ?: true,
+                recentEmojis = recentEmojis
+            )
+        }
+
+    suspend fun updateAppearance(mode: AppearanceMode) {
+        context.keyboardDataStore.edit { it[Keys.APPEARANCE] = mode.name }
+    }
+
+    suspend fun updateGlassStyle(style: GlassStyle) {
+        context.keyboardDataStore.edit { it[Keys.GLASS_STYLE] = style.name }
+    }
+
+    suspend fun applyThemePreset(preset: KeyboardThemePreset) {
+        context.keyboardDataStore.edit { prefs ->
+            prefs[Keys.THEME_PRESET] = preset.name
+            prefs[Keys.ACTIVE_CUSTOM_THEME_ID] = ""
+            prefs[Keys.GLASS_STYLE] = preset.recommendedGlass.name
+            when (preset) {
+                KeyboardThemePreset.LIQUID_GLASS -> {
+                    prefs[Keys.GLASS_INTENSITY] = 0.76f
+                    prefs[Keys.GLASS_TRANSPARENCY] = 0.64f
+                    prefs[Keys.KEY_SURFACE_OPACITY] = 0.88f
+                    prefs[Keys.BACKGROUND_OPACITY] = 0.90f
+                    prefs[Keys.GLASS_REFLECTION] = 0.70f
+                    prefs[Keys.GLASS_HIGHLIGHT] = 0.76f
+                    prefs[Keys.GLASS_SHADOW] = 0.58f
+                    prefs[Keys.CORNER_RADIUS_DP] = 7.5f
+                }
+                KeyboardThemePreset.CLASSIC_LIGHT -> {
+                    prefs[Keys.APPEARANCE] = AppearanceMode.LIGHT.name
+                    prefs[Keys.GLASS_INTENSITY] = 0f
+                    prefs[Keys.KEY_SURFACE_OPACITY] = 1.0f
+                    prefs[Keys.BACKGROUND_OPACITY] = 1.0f
+                    prefs[Keys.GLASS_SHADOW] = 0.50f
+                    prefs[Keys.CORNER_RADIUS_DP] = 6.0f
+                }
+                KeyboardThemePreset.CLASSIC_DARK -> {
+                    prefs[Keys.APPEARANCE] = AppearanceMode.DARK.name
+                    prefs[Keys.GLASS_INTENSITY] = 0f
+                    prefs[Keys.KEY_SURFACE_OPACITY] = 1.0f
+                    prefs[Keys.BACKGROUND_OPACITY] = 1.0f
+                    prefs[Keys.GLASS_SHADOW] = 0.62f
+                    prefs[Keys.CORNER_RADIUS_DP] = 6.0f
+                }
+                KeyboardThemePreset.CRYSTAL_GLASS -> {
+                    prefs[Keys.GLASS_INTENSITY] = 0.95f
+                    prefs[Keys.GLASS_TRANSPARENCY] = 0.80f
+                    prefs[Keys.KEY_SURFACE_OPACITY] = 0.78f
+                    prefs[Keys.BACKGROUND_OPACITY] = 0.82f
+                    prefs[Keys.GLASS_REFLECTION] = 0.92f
+                    prefs[Keys.GLASS_HIGHLIGHT] = 0.90f
+                    prefs[Keys.GLASS_SHADOW] = 0.48f
+                    prefs[Keys.CORNER_RADIUS_DP] = 9.0f
+                }
+                KeyboardThemePreset.FROSTED_GLASS -> {
+                    prefs[Keys.GLASS_INTENSITY] = 0.58f
+                    prefs[Keys.GLASS_TRANSPARENCY] = 0.48f
+                    prefs[Keys.KEY_SURFACE_OPACITY] = 0.91f
+                    prefs[Keys.BACKGROUND_OPACITY] = 0.93f
+                    prefs[Keys.GLASS_BLUR] = 0.92f
+                    prefs[Keys.GLASS_REFLECTION] = 0.45f
+                    prefs[Keys.GLASS_HIGHLIGHT] = 0.52f
+                    prefs[Keys.GLASS_SHADOW] = 0.46f
+                    prefs[Keys.CORNER_RADIUS_DP] = 8.0f
+                }
+                KeyboardThemePreset.SOFT_TRANSLUCENT -> {
+                    prefs[Keys.GLASS_INTENSITY] = 0.48f
+                    prefs[Keys.GLASS_TRANSPARENCY] = 0.58f
+                    prefs[Keys.KEY_SURFACE_OPACITY] = 0.84f
+                    prefs[Keys.BACKGROUND_OPACITY] = 0.86f
+                    prefs[Keys.GLASS_REFLECTION] = 0.40f
+                    prefs[Keys.GLASS_HIGHLIGHT] = 0.50f
+                    prefs[Keys.GLASS_SHADOW] = 0.40f
+                    prefs[Keys.CORNER_RADIUS_DP] = 10.0f
+                }
+                KeyboardThemePreset.MINIMAL_MONOCHROME -> {
+                    prefs[Keys.GLASS_INTENSITY] = 0.0f
+                    prefs[Keys.KEY_SURFACE_OPACITY] = 1.0f
+                    prefs[Keys.BACKGROUND_OPACITY] = 1.0f
+                    prefs[Keys.GLASS_SHADOW] = 0.25f
+                    prefs[Keys.CORNER_RADIUS_DP] = 5.5f
+                }
+                KeyboardThemePreset.DEEP_AMOLED -> {
+                    prefs[Keys.APPEARANCE] = AppearanceMode.DARK.name
+                    prefs[Keys.GLASS_INTENSITY] = 0.20f
+                    prefs[Keys.KEY_SURFACE_OPACITY] = 1.0f
+                    prefs[Keys.BACKGROUND_OPACITY] = 1.0f
+                    prefs[Keys.GLASS_REFLECTION] = 0.35f
+                    prefs[Keys.GLASS_SHADOW] = 0.72f
+                    prefs[Keys.CORNER_RADIUS_DP] = 7.0f
+                }
+                KeyboardThemePreset.SOFT_NEUTRAL -> {
+                    prefs[Keys.APPEARANCE] = AppearanceMode.LIGHT.name
+                    prefs[Keys.GLASS_INTENSITY] = 0.42f
+                    prefs[Keys.GLASS_TRANSPARENCY] = 0.35f
+                    prefs[Keys.KEY_SURFACE_OPACITY] = 0.96f
+                    prefs[Keys.BACKGROUND_OPACITY] = 0.96f
+                    prefs[Keys.GLASS_SHADOW] = 0.42f
+                    prefs[Keys.CORNER_RADIUS_DP] = 8.5f
+                }
+                KeyboardThemePreset.CUSTOM_GRADIENT -> {
+                    prefs[Keys.GLASS_INTENSITY] = 0.82f
+                    prefs[Keys.GLASS_TRANSPARENCY] = 0.72f
+                    prefs[Keys.KEY_SURFACE_OPACITY] = 0.82f
+                    prefs[Keys.BACKGROUND_OPACITY] = 0.92f
+                    prefs[Keys.GLASS_REFLECTION] = 0.78f
+                    prefs[Keys.GLASS_HIGHLIGHT] = 0.78f
+                    prefs[Keys.GLASS_SHADOW] = 0.56f
+                    prefs[Keys.CORNER_RADIUS_DP] = 8.5f
+                }
+            }
+        }
+    }
+
+    suspend fun updateCustomGradientIndex(index: Int) {
+        context.keyboardDataStore.edit {
+            it[Keys.CUSTOM_GRADIENT_INDEX] = index.coerceIn(0, GradientPalette.entries.lastIndex)
+            it[Keys.THEME_PRESET] = KeyboardThemePreset.CUSTOM_GRADIENT.name
+        }
+    }
+
+    suspend fun saveCustomThemes(themes: List<CustomThemeRecord>, activeId: String?) {
+        context.keyboardDataStore.edit { prefs ->
+            prefs[Keys.SAVED_CUSTOM_THEMES] = encodeCustomThemes(themes)
+            if (activeId != null) prefs[Keys.ACTIVE_CUSTOM_THEME_ID] = activeId
+        }
+    }
+
+    suspend fun applyCustomTheme(theme: CustomThemeRecord) {
+        context.keyboardDataStore.edit { prefs ->
+            prefs[Keys.ACTIVE_CUSTOM_THEME_ID] = theme.id
+            prefs[Keys.THEME_PRESET] = theme.basePreset.name
+            prefs[Keys.APPEARANCE] = theme.appearanceMode.name
+            prefs[Keys.GLASS_STYLE] = theme.glassStyle.name
+            prefs[Keys.GLASS_INTENSITY] = theme.glassIntensity.coerceIn(0f, 1f)
+            prefs[Keys.GLASS_TRANSPARENCY] = theme.glassTransparency.coerceIn(0f, 1f)
+            prefs[Keys.KEY_SURFACE_OPACITY] = theme.keySurfaceOpacity.coerceIn(0.60f, 1.0f)
+            prefs[Keys.BACKGROUND_OPACITY] = theme.backgroundOpacity.coerceIn(0.55f, 1.0f)
+            prefs[Keys.GLASS_BLUR] = theme.glassBlurIntensity.coerceIn(0f, 1f)
+            prefs[Keys.GLASS_REFLECTION] = theme.glassReflectionIntensity.coerceIn(0f, 1f)
+            prefs[Keys.GLASS_SHADOW] = theme.glassShadowDepth.coerceIn(0f, 1f)
+            prefs[Keys.GLASS_HIGHLIGHT] = theme.glassHighlightIntensity.coerceIn(0f, 1f)
+            prefs[Keys.CORNER_RADIUS_DP] = theme.cornerRadiusDp.coerceIn(4f, 14f)
+            prefs[Keys.CUSTOM_GRADIENT_INDEX] = theme.customGradientIndex.coerceIn(0, GradientPalette.entries.lastIndex)
+        }
+    }
+
+    suspend fun updateFloat(keyName: String, value: Float) {
+        val v = value.coerceIn(0f, 1f)
+        context.keyboardDataStore.edit { prefs ->
+            when (keyName) {
+                "glass_intensity" -> prefs[Keys.GLASS_INTENSITY] = v
+                "glass_transparency" -> prefs[Keys.GLASS_TRANSPARENCY] = v
+                "key_opacity" -> prefs[Keys.KEY_SURFACE_OPACITY] = value.coerceIn(0.60f, 1.0f)
+                "bg_opacity" -> prefs[Keys.BACKGROUND_OPACITY] = value.coerceIn(0.55f, 1.0f)
+                "glass_blur" -> prefs[Keys.GLASS_BLUR] = v
+                "glass_reflection" -> prefs[Keys.GLASS_REFLECTION] = v
+                "glass_shadow" -> prefs[Keys.GLASS_SHADOW] = v
+                "glass_highlight" -> prefs[Keys.GLASS_HIGHLIGHT] = v
+                "corner_radius" -> prefs[Keys.CORNER_RADIUS_DP] = value.coerceIn(4f, 14f)
+                "anim_intensity" -> prefs[Keys.ANIM_INTENSITY] = v
+                "sound_volume" -> prefs[Keys.SOUND_VOLUME] = value.coerceIn(0.1f, 1.0f)
+                "haptic_strength" -> prefs[Keys.HAPTIC_STRENGTH] = value.coerceIn(0.1f, 1.0f)
+                "height_scale" -> prefs[Keys.HEIGHT_SCALE] = value.coerceIn(0.85f, 1.25f)
+            }
+        }
+    }
+
+    suspend fun updateEnabledLanguages(languages: List<KeyboardLanguage>) {
+        val safeList = languages.distinct().ifEmpty { listOf(KeyboardLanguage.ENGLISH) }
+        context.keyboardDataStore.edit { prefs ->
+            prefs[Keys.ENABLED_LANGUAGES] = safeList.joinToString(",") { it.name }
+            val currentActive = prefs[Keys.ACTIVE_LANGUAGE]
+                ?.let { code -> KeyboardLanguage.entries.firstOrNull { it.name == code } }
+            if (currentActive == null || currentActive !in safeList) {
+                prefs[Keys.ACTIVE_LANGUAGE] = safeList.first().name
+            }
+        }
+    }
+
+    suspend fun updateActiveLanguage(language: KeyboardLanguage) {
+        context.keyboardDataStore.edit { it[Keys.ACTIVE_LANGUAGE] = language.name }
+    }
+
+    suspend fun setBoolean(keyName: String, value: Boolean) {
+        context.keyboardDataStore.edit { prefs ->
+            when (keyName) {
+                "sound" -> prefs[Keys.SOUND_ENABLED] = value
+                "haptics" -> prefs[Keys.HAPTICS_ENABLED] = value
+                "auto_correct" -> prefs[Keys.AUTO_CORRECTION] = value
+                "auto_cap" -> prefs[Keys.AUTO_CAP] = value
+                "caps_lock" -> prefs[Keys.CAPS_LOCK] = value
+                "double_space" -> prefs[Keys.DOUBLE_SPACE_PERIOD] = value
+                "smart_punctuation" -> prefs[Keys.SMART_PUNCTUATION] = value
+                "swipe_typing" -> prefs[Keys.SWIPE_TYPING] = value
+                "predictive" -> prefs[Keys.PREDICTIVE_TEXT] = value
+                "inline_predictions" -> prefs[Keys.INLINE_PREDICTIONS] = value
+                "personalized_learning" -> prefs[Keys.PERSONALIZED_LEARNING] = value
+                "preview" -> prefs[Keys.CHAR_PREVIEW] = value
+                "long_press_alts" -> prefs[Keys.LONG_PRESS_ALTS] = value
+                "reduce_transparency" -> prefs[Keys.REDUCE_TRANSPARENCY] = value
+                "reduce_motion" -> prefs[Keys.REDUCE_MOTION] = value
+                "high_contrast" -> prefs[Keys.HIGH_CONTRAST] = value
+                "emoji_key" -> prefs[Keys.SHOW_EMOJI_KEY] = value
+                "skin_tone" -> prefs[Keys.SHOW_SKIN_TONE_HINTS] = value
+                "emoji_suggestions" -> prefs[Keys.EMOJI_SUGGESTIONS] = value
+                "clipboard" -> prefs[Keys.CLIPBOARD_ENABLED] = value
+                "voice" -> prefs[Keys.VOICE_TYPING] = value
+                "toolbar" -> prefs[Keys.SHOW_TOOLBAR] = value
+                "special_key_feedback" -> prefs[Keys.SPECIAL_KEY_FEEDBACK] = value
+            }
+        }
+    }
+
+    suspend fun updateHapticStrength(value: Float) = updateFloat("haptic_strength", value)
+    suspend fun updateHeightScale(scale: Float) = updateFloat("height_scale", scale)
+
+    suspend fun updateOneHandedMode(mode: OneHandedMode) {
+        context.keyboardDataStore.edit { it[Keys.ONE_HANDED_MODE] = mode.name }
+    }
+
+    suspend fun updateTabletLayoutMode(mode: TabletLayoutMode) {
+        context.keyboardDataStore.edit { it[Keys.TABLET_LAYOUT_MODE] = mode.name }
+    }
+
+    suspend fun updateClipboardMaxItems(maxItems: Int) {
+        context.keyboardDataStore.edit { it[Keys.CLIPBOARD_MAX_ITEMS] = maxItems.coerceIn(5, 50) }
+    }
+
+    suspend fun pushRecentEmoji(emoji: String) {
+        context.keyboardDataStore.edit { prefs ->
+            val current = prefs[Keys.RECENT_EMOJIS]
+                ?.split("\u001F")
+                ?.filter { it.isNotBlank() }
+                ?: KeyboardSettings().recentEmojis
+            val updated = (listOf(emoji) + current.filterNot { it == emoji }).take(24)
+            prefs[Keys.RECENT_EMOJIS] = updated.joinToString("\u001F")
+        }
+    }
+
+    suspend fun clearRecentEmojis() {
+        context.keyboardDataStore.edit { prefs ->
+            prefs[Keys.RECENT_EMOJIS] = ""
+        }
+    }
+
+    suspend fun resetAll() {
+        context.keyboardDataStore.edit { it.clear() }
+    }
+
+    companion object {
+        private const val REC_SEP = "\u001E"
+        private const val FIELD_SEP = "\u001F"
+
+        fun encodeCustomThemes(list: List<CustomThemeRecord>): String =
+            list.joinToString(REC_SEP) { t ->
+                val safeName = t.name.replace(REC_SEP, " ").replace(FIELD_SEP, " ").trim().take(36)
+                listOf(
+                    t.id,
+                    safeName,
+                    t.basePreset.name,
+                    t.appearanceMode.name,
+                    t.glassStyle.name,
+                    t.glassIntensity,
+                    t.glassTransparency,
+                    t.keySurfaceOpacity,
+                    t.backgroundOpacity,
+                    t.glassBlurIntensity,
+                    t.glassReflectionIntensity,
+                    t.glassShadowDepth,
+                    t.glassHighlightIntensity,
+                    t.cornerRadiusDp,
+                    t.customGradientIndex
+                ).joinToString(FIELD_SEP)
+            }
+
+        fun decodeCustomThemes(raw: String): List<CustomThemeRecord> {
+            if (raw.isBlank()) return emptyList()
+            return raw.split(REC_SEP).mapNotNull { entry ->
+                val p = entry.split(FIELD_SEP)
+                if (p.size < 15) return@mapNotNull null
+                runCatching {
+                    CustomThemeRecord(
+                        id = p[0],
+                        name = p[1].ifBlank { "Custom Theme" },
+                        basePreset = KeyboardThemePreset.valueOf(p[2]),
+                        appearanceMode = AppearanceMode.valueOf(p[3]),
+                        glassStyle = GlassStyle.valueOf(p[4]),
+                        glassIntensity = p[5].toFloat().coerceIn(0f, 1f),
+                        glassTransparency = p[6].toFloat().coerceIn(0f, 1f),
+                        keySurfaceOpacity = p[7].toFloat().coerceIn(0.60f, 1.0f),
+                        backgroundOpacity = p[8].toFloat().coerceIn(0.55f, 1.0f),
+                        glassBlurIntensity = p[9].toFloat().coerceIn(0f, 1f),
+                        glassReflectionIntensity = p[10].toFloat().coerceIn(0f, 1f),
+                        glassShadowDepth = p[11].toFloat().coerceIn(0f, 1f),
+                        glassHighlightIntensity = p[12].toFloat().coerceIn(0f, 1f),
+                        cornerRadiusDp = p[13].toFloat().coerceIn(4f, 14f),
+                        customGradientIndex = p[14].toInt().coerceIn(0, GradientPalette.entries.lastIndex)
+                    )
+                }.getOrNull()
+            }
+        }
+    }
+}

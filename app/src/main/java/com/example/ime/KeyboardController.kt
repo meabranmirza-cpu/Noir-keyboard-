@@ -1,0 +1,886 @@
+package com.example.ime
+
+import android.content.Context
+import android.os.Build
+import android.view.KeyEvent
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import com.example.data.BanglaLayer
+import com.example.data.ClipboardItemEntity
+import com.example.data.EditorContext
+import com.example.data.InputFieldType
+import com.example.data.KeyboardLanguage
+import com.example.data.KeyboardLayoutMode
+import com.example.data.KeyboardSettings
+import com.example.data.KeyflowRepository
+import com.example.data.LearnedWordEntity
+import com.example.data.OneHandedMode
+import com.example.data.PersonalWordEntity
+import com.example.data.ReturnAction
+import com.example.data.ShiftState
+import com.example.data.TabletLayoutMode
+import com.example.data.TextReplacementEntity
+import com.example.ime.ui.TextEditAction
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class UndoCorrection(
+    val original: String,
+    val corrected: String
+)
+
+data class KeyboardUiState(
+    val settings: KeyboardSettings = KeyboardSettings(),
+    val editorContext: EditorContext = EditorContext(),
+    val layoutMode: KeyboardLayoutMode = KeyboardLayoutMode.ALPHA,
+    val shiftState: ShiftState = ShiftState.OFF,
+    val banglaLayer: BanglaLayer = BanglaLayer.PRIMARY,
+    val suggestions: List<String> = listOf("I", "The", "How"),
+    val inlineHint: String? = null,
+    val pendingAutoCorrection: String? = null,
+    val undoCorrection: UndoCorrection? = null,
+    val currentWord: String = "",
+    val clipboardItems: List<ClipboardItemEntity> = emptyList(),
+    val voiceState: VoiceState = VoiceState.Idle,
+    val isCursorDragActive: Boolean = false,
+    val isSelectingText: Boolean = false,
+    val showLanguageMenu: Boolean = false
+)
+
+class KeyboardController(
+    context: Context,
+    private val repository: KeyflowRepository,
+    private val inputConnectionProvider: () -> InputConnection?,
+    private val rootViewProvider: () -> View?,
+    private val onSwitchSystemIme: () -> Unit,
+    private val onOpenSettings: () -> Unit
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val predictionEngine = PredictionEngine()
+    private val feedback = FeedbackController(context)
+    val voiceController = VoiceInputController(context) { spokenText ->
+        commitDirectText(spokenText)
+    }
+
+    private val _uiState = MutableStateFlow(KeyboardUiState())
+    val uiState: StateFlow<KeyboardUiState> = _uiState.asStateFlow()
+
+    private var personalWords: List<PersonalWordEntity> = emptyList()
+    private var replacements: List<TextReplacementEntity> = emptyList()
+    private var learnedWords: List<LearnedWordEntity> = emptyList()
+
+    private var lastShiftTapTime = 0L
+    private var lastSpaceTapTime = 0L
+    private var cursorDragRemainder = 0f
+    private var lastSwipedWordLength: Int = 0
+
+    init {
+        scope.launch {
+            repository.ensureDefaultReplacements()
+        }
+        scope.launch {
+            repository.settings.collect { settings ->
+                _uiState.update { it.copy(settings = settings) }
+                refreshSuggestions()
+            }
+        }
+        scope.launch {
+            repository.personalWords.collect { list ->
+                personalWords = list
+                refreshSuggestions()
+            }
+        }
+        scope.launch {
+            repository.textReplacements.collect { list ->
+                replacements = list
+                refreshSuggestions()
+            }
+        }
+        scope.launch {
+            repository.learnedWords.collect { list ->
+                learnedWords = list
+                refreshSuggestions()
+            }
+        }
+        scope.launch {
+            repository.clipboardItems.collect { list ->
+                _uiState.update { it.copy(clipboardItems = list) }
+            }
+        }
+        scope.launch {
+            voiceController.state.collect { vState ->
+                _uiState.update { it.copy(voiceState = vState) }
+            }
+        }
+    }
+
+    fun onStartInput(editorInfo: EditorInfo?) {
+        val analyzed = InputTypeAnalyzer.analyze(editorInfo)
+        val initialLayout = when (analyzed.fieldType) {
+            InputFieldType.NUMBER,
+            InputFieldType.PHONE,
+            InputFieldType.DECIMAL -> KeyboardLayoutMode.NUMBER_PAD
+            else -> KeyboardLayoutMode.ALPHA
+        }
+        lastSwipedWordLength = 0
+        _uiState.update {
+            it.copy(
+                editorContext = analyzed,
+                layoutMode = initialLayout,
+                banglaLayer = BanglaLayer.PRIMARY,
+                undoCorrection = null,
+                pendingAutoCorrection = null,
+                currentWord = "",
+                inlineHint = null,
+                isSelectingText = false,
+                showLanguageMenu = false
+            )
+        }
+        updateAutoCapitalization()
+        refreshSuggestions()
+    }
+
+    fun onSelectionChanged() {
+        val state = _uiState.value
+        if (state.layoutMode == KeyboardLayoutMode.ALPHA && !state.isCursorDragActive) {
+            updateAutoCapitalization()
+            refreshSuggestions()
+        }
+    }
+
+    fun onFinishInput() {
+        voiceController.stopListening()
+        lastSwipedWordLength = 0
+        _uiState.update {
+            it.copy(
+                undoCorrection = null,
+                isCursorDragActive = false,
+                isSelectingText = false,
+                showLanguageMenu = false
+            )
+        }
+    }
+
+    fun onKeyPress(key: KeySpec) {
+        val state = _uiState.value
+        val soundType = when (key.type) {
+            KeyType.BACKSPACE -> FeedbackController.KeySound.DELETE
+            KeyType.SPACE -> FeedbackController.KeySound.SPACE
+            KeyType.RETURN -> FeedbackController.KeySound.RETURN
+            KeyType.SHIFT, KeyType.MODE_SWITCH, KeyType.GLOBE, KeyType.EMOJI, KeyType.BANGLA_LAYER_SWITCH ->
+                FeedbackController.KeySound.SPECIAL
+            else -> FeedbackController.KeySound.STANDARD
+        }
+        feedback.playKeyFeedback(
+            view = rootViewProvider(),
+            soundEnabled = state.settings.soundEnabled,
+            hapticsEnabled = state.settings.hapticsEnabled,
+            hapticStrength = state.settings.hapticStrength,
+            sound = soundType,
+            soundVolume = state.settings.soundVolume,
+            specialKeyFeedback = state.settings.specialKeyFeedback
+        )
+        voiceController.clearError()
+
+        when (key.type) {
+            KeyType.SHIFT -> handleShiftTap()
+            KeyType.BANGLA_LAYER_SWITCH -> {
+                _uiState.update {
+                    it.copy(
+                        banglaLayer = if (it.banglaLayer == BanglaLayer.PRIMARY) BanglaLayer.SHIFTED else BanglaLayer.PRIMARY
+                    )
+                }
+            }
+            KeyType.BACKSPACE -> handleBackspace()
+            KeyType.SPACE -> handleSpace()
+            KeyType.RETURN -> handleReturn()
+            KeyType.MODE_SWITCH -> {
+                lastSwipedWordLength = 0
+                val target = when (key.targetMode) {
+                    "NUMBERS" -> KeyboardLayoutMode.NUMBERS
+                    "SYMBOLS" -> KeyboardLayoutMode.SYMBOLS
+                    else -> KeyboardLayoutMode.ALPHA
+                }
+                _uiState.update { it.copy(layoutMode = target, showLanguageMenu = false) }
+            }
+            KeyType.GLOBE -> cycleLanguageOrIme()
+            KeyType.EMOJI -> toggleEmojiPanel()
+            KeyType.MIC -> triggerVoiceTyping()
+            KeyType.DOT_COM -> {
+                lastSwipedWordLength = 0
+                commitDirectText(key.output)
+            }
+            KeyType.BANGLA_HASANTA -> {
+                lastSwipedWordLength = 0
+                handleBanglaCharacter(key.output)
+            }
+            KeyType.CHAR -> {
+                lastSwipedWordLength = 0
+                if (state.settings.activeLanguage == KeyboardLanguage.BANGLA &&
+                    state.layoutMode == KeyboardLayoutMode.ALPHA
+                ) {
+                    handleBanglaCharacter(key.output)
+                } else {
+                    handleStandardCharacter(key.output)
+                }
+            }
+        }
+    }
+
+    fun onSwipeTrailCompleted(points: List<NormalizedPoint>) {
+        val state = _uiState.value
+        if (!state.settings.swipeTypingEnabled) return
+        if (state.settings.activeLanguage != KeyboardLanguage.ENGLISH) return
+        if (state.layoutMode != KeyboardLayoutMode.ALPHA) return
+        val ic = inputConnectionProvider() ?: return
+
+        val matches = QuickPathEngine.decode(
+            points = points,
+            personalWords = personalWords,
+            learnedWords = learnedWords
+        )
+        val rawWord = matches.firstOrNull() ?: return
+
+        val word = when (state.shiftState) {
+            ShiftState.CAPS_LOCK -> rawWord.uppercase()
+            ShiftState.SHIFTED -> rawWord.replaceFirstChar { it.uppercaseChar() }
+            ShiftState.OFF -> rawWord
+        }
+
+        val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
+        val needsLeadingSpace = before.isNotEmpty() && !before.last().isWhitespace() && before.last() != '\n'
+        val toCommit = if (needsLeadingSpace) " $word " else "$word "
+
+        ic.beginBatchEdit()
+        ic.commitText(toCommit, 1)
+        ic.endBatchEdit()
+
+        lastSwipedWordLength = toCommit.length
+        feedback.playKeyFeedback(
+            view = rootViewProvider(),
+            soundEnabled = state.settings.soundEnabled,
+            hapticsEnabled = state.settings.hapticsEnabled,
+            hapticStrength = state.settings.hapticStrength
+        )
+        learnWordIfAllowed(word)
+
+        _uiState.update {
+            val nextShift = if (it.shiftState == ShiftState.SHIFTED) ShiftState.OFF else it.shiftState
+            it.copy(
+                shiftState = nextShift,
+                suggestions = matches.take(3),
+                undoCorrection = null,
+                pendingAutoCorrection = null,
+                currentWord = ""
+            )
+        }
+    }
+
+    fun onAlternateSelected(text: String) {
+        val state = _uiState.value
+        lastSwipedWordLength = 0
+        feedback.playKeyFeedback(
+            view = rootViewProvider(),
+            soundEnabled = state.settings.soundEnabled,
+            hapticsEnabled = state.settings.hapticsEnabled,
+            hapticStrength = state.settings.hapticStrength,
+            sound = FeedbackController.KeySound.SPECIAL,
+            soundVolume = state.settings.soundVolume,
+            specialKeyFeedback = state.settings.specialKeyFeedback
+        )
+        if (state.settings.activeLanguage == KeyboardLanguage.BANGLA &&
+            state.layoutMode == KeyboardLayoutMode.ALPHA
+        ) {
+            handleBanglaCharacter(text)
+        } else {
+            handleStandardCharacter(text)
+        }
+    }
+
+    fun onSuggestionSelected(suggestion: String) {
+        val ic = inputConnectionProvider() ?: return
+        val state = _uiState.value
+        lastSwipedWordLength = 0
+        feedback.playKeyFeedback(
+            view = rootViewProvider(),
+            soundEnabled = state.settings.soundEnabled,
+            hapticsEnabled = state.settings.hapticsEnabled,
+            hapticStrength = state.settings.hapticStrength
+        )
+
+        val currentWord = extractWordBeforeCursor(ic)
+        ic.beginBatchEdit()
+        if (isEmojiString(suggestion)) {
+            ic.commitText("$suggestion ", 1)
+        } else {
+            if (currentWord.isNotEmpty()) {
+                ic.deleteSurroundingText(currentWord.length, 0)
+            }
+            ic.commitText("$suggestion ", 1)
+            learnWordIfAllowed(suggestion)
+        }
+        ic.endBatchEdit()
+
+        _uiState.update { it.copy(undoCorrection = null, pendingAutoCorrection = null, currentWord = "", inlineHint = null) }
+        updateAutoCapitalization()
+        refreshSuggestions()
+    }
+
+    fun acceptInlineHint() {
+        val hint = _uiState.value.inlineHint ?: return
+        onSuggestionSelected(hint)
+    }
+
+    fun onUndoAutoCorrection() {
+        val ic = inputConnectionProvider() ?: return
+        val undo = _uiState.value.undoCorrection ?: return
+        val before = ic.getTextBeforeCursor(undo.corrected.length + 2, 0)?.toString().orEmpty()
+        val trailing = when {
+            before.endsWith("${undo.corrected} ") -> " "
+            before.endsWith("${undo.corrected}.") -> "."
+            before.endsWith("${undo.corrected},") -> ","
+            before.endsWith("${undo.corrected}!") -> "!"
+            before.endsWith("${undo.corrected}?") -> "?"
+            before.endsWith(undo.corrected) -> ""
+            else -> {
+                _uiState.update { it.copy(undoCorrection = null) }
+                return
+            }
+        }
+        val deleteCount = undo.corrected.length + trailing.length
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(deleteCount, 0)
+        ic.commitText("${undo.original}$trailing", 1)
+        ic.endBatchEdit()
+        _uiState.update { it.copy(undoCorrection = null) }
+        updateAutoCapitalization()
+        refreshSuggestions()
+    }
+
+    fun onTextEditAction(action: TextEditAction) {
+        val ic = inputConnectionProvider() ?: return
+        val state = _uiState.value
+        feedback.playKeyFeedback(
+            view = rootViewProvider(),
+            soundEnabled = state.settings.soundEnabled,
+            hapticsEnabled = state.settings.hapticsEnabled,
+            hapticStrength = state.settings.hapticStrength
+        )
+
+        fun sendNav(keyCode: Int) {
+            if (state.isSelectingText) {
+                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT))
+                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT))
+            } else {
+                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+            }
+        }
+
+        when (action) {
+            TextEditAction.UNDO -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    ic.performContextMenuAction(android.R.id.undo)
+                }
+            }
+            TextEditAction.REDO -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    ic.performContextMenuAction(android.R.id.redo)
+                }
+            }
+            TextEditAction.SELECT_ALL -> ic.performContextMenuAction(android.R.id.selectAll)
+            TextEditAction.COPY -> if (!state.editorContext.isPasswordOrSensitive) ic.performContextMenuAction(android.R.id.copy)
+            TextEditAction.CUT -> if (!state.editorContext.isPasswordOrSensitive) ic.performContextMenuAction(android.R.id.cut)
+            TextEditAction.PASTE -> if (!state.editorContext.isPasswordOrSensitive) ic.performContextMenuAction(android.R.id.paste)
+            TextEditAction.MOVE_LEFT -> sendNav(KeyEvent.KEYCODE_DPAD_LEFT)
+            TextEditAction.MOVE_RIGHT -> sendNav(KeyEvent.KEYCODE_DPAD_RIGHT)
+            TextEditAction.MOVE_UP -> sendNav(KeyEvent.KEYCODE_DPAD_UP)
+            TextEditAction.MOVE_DOWN -> sendNav(KeyEvent.KEYCODE_DPAD_DOWN)
+            TextEditAction.MOVE_START -> sendNav(KeyEvent.KEYCODE_MOVE_HOME)
+            TextEditAction.MOVE_END -> sendNav(KeyEvent.KEYCODE_MOVE_END)
+            TextEditAction.TOGGLE_SELECT -> _uiState.update { it.copy(isSelectingText = !it.isSelectingText) }
+        }
+    }
+
+    fun onEmojiSelected(emoji: String) {
+        val state = _uiState.value
+        lastSwipedWordLength = 0
+        feedback.playKeyFeedback(
+            view = rootViewProvider(),
+            soundEnabled = state.settings.soundEnabled,
+            hapticsEnabled = state.settings.hapticsEnabled,
+            hapticStrength = state.settings.hapticStrength
+        )
+        commitDirectText(emoji)
+        scope.launch { repository.pushRecentEmoji(emoji) }
+    }
+
+    fun onClipboardItemPaste(item: ClipboardItemEntity) {
+        if (_uiState.value.editorContext.isPasswordOrSensitive) return
+        lastSwipedWordLength = 0
+        feedback.playKeyFeedback(
+            view = rootViewProvider(),
+            soundEnabled = _uiState.value.settings.soundEnabled,
+            hapticsEnabled = _uiState.value.settings.hapticsEnabled,
+            hapticStrength = _uiState.value.settings.hapticStrength
+        )
+        commitDirectText(item.content)
+        _uiState.update { it.copy(layoutMode = KeyboardLayoutMode.ALPHA) }
+    }
+
+    fun toggleClipboardPanel() {
+        _uiState.update {
+            val next = if (it.layoutMode == KeyboardLayoutMode.CLIPBOARD) KeyboardLayoutMode.ALPHA else KeyboardLayoutMode.CLIPBOARD
+            it.copy(layoutMode = next, showLanguageMenu = false)
+        }
+    }
+
+    fun toggleTextEditPanel() {
+        _uiState.update {
+            val next = if (it.layoutMode == KeyboardLayoutMode.TEXT_EDIT) KeyboardLayoutMode.ALPHA else KeyboardLayoutMode.TEXT_EDIT
+            it.copy(layoutMode = next, isSelectingText = false, showLanguageMenu = false)
+        }
+    }
+
+    fun toggleEmojiPanel() {
+        _uiState.update {
+            val next = if (it.layoutMode == KeyboardLayoutMode.EMOJI) KeyboardLayoutMode.ALPHA else KeyboardLayoutMode.EMOJI
+            it.copy(layoutMode = next, showLanguageMenu = false)
+        }
+    }
+
+    fun closeOverlayToAlpha() {
+        _uiState.update { it.copy(layoutMode = KeyboardLayoutMode.ALPHA, isSelectingText = false, showLanguageMenu = false) }
+    }
+
+    fun toggleLanguageMenu(show: Boolean) {
+        _uiState.update { it.copy(showLanguageMenu = show) }
+    }
+
+    fun selectLanguage(language: KeyboardLanguage) {
+        scope.launch { repository.updateActiveLanguage(language) }
+        _uiState.update {
+            it.copy(
+                layoutMode = KeyboardLayoutMode.ALPHA,
+                banglaLayer = BanglaLayer.PRIMARY,
+                shiftState = ShiftState.OFF,
+                undoCorrection = null,
+                showLanguageMenu = false
+            )
+        }
+        updateAutoCapitalization()
+    }
+
+    fun triggerVoiceTyping() {
+        if (!_uiState.value.settings.voiceTypingEnabled) return
+        voiceController.toggleListening(_uiState.value.settings.activeLanguage)
+    }
+
+    fun cycleLanguageOrIme() {
+        val enabled = _uiState.value.settings.enabledLanguages
+        if (enabled.size > 1) {
+            val idx = enabled.indexOf(_uiState.value.settings.activeLanguage)
+            selectLanguage(enabled[(idx + 1) % enabled.size])
+        } else {
+            onSwitchSystemIme()
+        }
+    }
+
+    fun switchToSystemIme() {
+        _uiState.update { it.copy(showLanguageMenu = false) }
+        onSwitchSystemIme()
+    }
+
+    fun openSettings() {
+        _uiState.update { it.copy(showLanguageMenu = false) }
+        onOpenSettings()
+    }
+
+    fun setOneHandedMode(mode: OneHandedMode) {
+        scope.launch { repository.updateOneHandedMode(mode) }
+    }
+
+    fun setTabletLayoutMode(mode: TabletLayoutMode) {
+        scope.launch { repository.updateTabletLayoutMode(mode) }
+    }
+
+    fun toggleOneHandedMode() {
+        val next = when (_uiState.value.settings.oneHandedMode) {
+            OneHandedMode.OFF -> OneHandedMode.RIGHT
+            OneHandedMode.RIGHT -> OneHandedMode.LEFT
+            OneHandedMode.LEFT -> OneHandedMode.OFF
+        }
+        setOneHandedMode(next)
+    }
+
+    fun toggleClipboardPin(item: ClipboardItemEntity) {
+        scope.launch { repository.toggleClipboardPin(item.id, item.isPinned) }
+    }
+
+    fun deleteClipboardItem(item: ClipboardItemEntity) {
+        scope.launch { repository.deleteClipboardItem(item.id) }
+    }
+
+    fun clearUnpinnedClipboard() {
+        scope.launch { repository.clearUnpinnedClipboard() }
+    }
+
+    fun onSpaceDragStart() {
+        cursorDragRemainder = 0f
+        _uiState.update { it.copy(isCursorDragActive = true) }
+    }
+
+    fun onSpaceDragDelta(deltaPx: Float, stepPx: Float = 22f) {
+        val ic = inputConnectionProvider() ?: return
+        cursorDragRemainder += deltaPx
+        val steps = (cursorDragRemainder / stepPx).toInt()
+        if (steps != 0) {
+            cursorDragRemainder -= steps * stepPx
+            val keyCode = if (steps > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
+            repeat(kotlin.math.abs(steps).coerceAtMost(8)) {
+                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+            }
+        }
+    }
+
+    fun onSpaceDragEnd() {
+        cursorDragRemainder = 0f
+        _uiState.update { it.copy(isCursorDragActive = false) }
+        updateAutoCapitalization()
+        refreshSuggestions()
+    }
+
+    fun onSystemClipboardChanged(text: String) {
+        val state = _uiState.value
+        if (!state.settings.clipboardHistoryEnabled) return
+        if (state.editorContext.isPasswordOrSensitive) return
+        scope.launch {
+            repository.recordClipboardText(text, state.settings.clipboardMaxItems)
+        }
+    }
+
+    fun release() {
+        voiceController.stopListening()
+        scope.cancel()
+    }
+
+    private fun handleShiftTap() {
+        val now = System.currentTimeMillis()
+        val current = _uiState.value.shiftState
+        val allowCaps = _uiState.value.settings.capsLockEnabled
+        val next = when {
+            current == ShiftState.CAPS_LOCK -> ShiftState.OFF
+            allowCaps && now - lastShiftTapTime < 340L && current == ShiftState.SHIFTED -> ShiftState.CAPS_LOCK
+            current == ShiftState.SHIFTED -> ShiftState.OFF
+            else -> ShiftState.SHIFTED
+        }
+        lastShiftTapTime = now
+        _uiState.update { it.copy(shiftState = next) }
+    }
+
+    private fun handleStandardCharacter(output: String) {
+        val ic = inputConnectionProvider() ?: return
+        val state = _uiState.value
+        val before = ic.getTextBeforeCursor(4, 0)?.toString().orEmpty()
+
+        val (trimCount, smartOut) = SmartPunctuation.transform(
+            input = output,
+            textBeforeCursor = before,
+            enabled = state.settings.smartPunctuationEnabled &&
+                !state.editorContext.isPasswordOrSensitive &&
+                state.editorContext.fieldType != InputFieldType.EMAIL &&
+                state.editorContext.fieldType != InputFieldType.URL
+        )
+
+        val isWordBoundaryPunct = smartOut in listOf(".", ",", "!", "?", ";", ":")
+        if (isWordBoundaryPunct) {
+            if (trimCount > 0) {
+                ic.beginBatchEdit()
+                ic.deleteSurroundingText(trimCount, 0)
+                ic.commitText(smartOut, 1)
+                ic.endBatchEdit()
+            } else {
+                maybeApplyWordFinalization(ic, smartOut)
+            }
+            _uiState.update {
+                if (it.shiftState == ShiftState.SHIFTED) it.copy(shiftState = ShiftState.OFF) else it
+            }
+            if (smartOut in listOf(".", "!", "?")) {
+                updateAutoCapitalization()
+            }
+            refreshSuggestions()
+            return
+        }
+
+        ic.beginBatchEdit()
+        if (trimCount > 0) ic.deleteSurroundingText(trimCount, 0)
+        ic.commitText(smartOut, 1)
+        ic.endBatchEdit()
+        _uiState.update {
+            val nextShift = if (it.shiftState == ShiftState.SHIFTED) ShiftState.OFF else it.shiftState
+            it.copy(shiftState = nextShift, undoCorrection = null)
+        }
+        refreshSuggestions()
+    }
+
+    private fun handleBanglaCharacter(output: String) {
+        val ic = inputConnectionProvider() ?: return
+        val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
+        val lastChar = before.lastOrNull()
+        val (deleteCount, toCommit) = BanglaConjunctEngine.resolveCommit(lastChar, output)
+        if (toCommit.isEmpty() && deleteCount == 0) return
+
+        ic.beginBatchEdit()
+        if (deleteCount > 0) ic.deleteSurroundingText(deleteCount, 0)
+        ic.commitText(toCommit, 1)
+        ic.endBatchEdit()
+
+        _uiState.update { it.copy(undoCorrection = null) }
+        refreshSuggestions()
+    }
+
+    private fun handleSpace() {
+        val ic = inputConnectionProvider() ?: return
+        val state = _uiState.value
+        val now = System.currentTimeMillis()
+        val before = ic.getTextBeforeCursor(3, 0)?.toString().orEmpty()
+        lastSwipedWordLength = 0
+
+        val canDoubleSpace = state.settings.doubleSpacePeriodEnabled &&
+            !state.editorContext.isPasswordOrSensitive &&
+            state.editorContext.fieldType != InputFieldType.EMAIL &&
+            state.editorContext.fieldType != InputFieldType.URL &&
+            (now - lastSpaceTapTime) < 420L &&
+            before.length >= 2 &&
+            before.endsWith(" ") &&
+            before[before.length - 2].isLetterOrDigit()
+
+        if (canDoubleSpace) {
+            val period = if (state.settings.activeLanguage == KeyboardLanguage.BANGLA) BanglaConjunctEngine.DARI else "."
+            ic.beginBatchEdit()
+            ic.deleteSurroundingText(1, 0)
+            ic.commitText("$period ", 1)
+            ic.endBatchEdit()
+            lastSpaceTapTime = 0L
+            updateAutoCapitalization()
+            refreshSuggestions()
+            return
+        }
+
+        lastSpaceTapTime = now
+        maybeApplyWordFinalization(ic, " ")
+        updateAutoCapitalization()
+        refreshSuggestions()
+    }
+
+    private fun maybeApplyWordFinalization(ic: InputConnection, suffix: String) {
+        val state = _uiState.value
+        val currentWord = extractWordBeforeCursor(ic)
+        if (currentWord.isEmpty()) {
+            ic.commitText(suffix, 1)
+            return
+        }
+
+        val expanded = predictionEngine.checkReplacement(currentWord, replacements)
+        if (expanded != null && !state.editorContext.isPasswordOrSensitive) {
+            ic.beginBatchEdit()
+            ic.deleteSurroundingText(currentWord.length, 0)
+            ic.commitText("$expanded$suffix", 1)
+            ic.endBatchEdit()
+            _uiState.update { it.copy(undoCorrection = UndoCorrection(currentWord, expanded)) }
+            return
+        }
+
+        val correction = state.pendingAutoCorrection
+        val allowAutoCorrect = state.settings.autoCorrectionEnabled && state.editorContext.allowAutoCorrect
+        if (allowAutoCorrect && correction != null && !correction.equals(currentWord, ignoreCase = false)) {
+            ic.beginBatchEdit()
+            ic.deleteSurroundingText(currentWord.length, 0)
+            ic.commitText("$correction$suffix", 1)
+            ic.endBatchEdit()
+            learnWordIfAllowed(correction)
+            _uiState.update {
+                it.copy(
+                    undoCorrection = UndoCorrection(currentWord, correction),
+                    pendingAutoCorrection = null
+                )
+            }
+            return
+        }
+
+        ic.commitText(suffix, 1)
+        learnWordIfAllowed(currentWord)
+        _uiState.update { it.copy(undoCorrection = null, pendingAutoCorrection = null) }
+    }
+
+    private fun handleBackspace() {
+        val ic = inputConnectionProvider() ?: return
+        val selected = ic.getSelectedText(0)
+        if (!selected.isNullOrEmpty()) {
+            ic.commitText("", 1)
+            lastSwipedWordLength = 0
+        } else if (lastSwipedWordLength > 0) {
+            // QuickPath whole-word delete
+            ic.deleteSurroundingText(lastSwipedWordLength, 0)
+            lastSwipedWordLength = 0
+        } else {
+            val before = ic.getTextBeforeCursor(32, 0)?.toString().orEmpty()
+            val len = BanglaConjunctEngine.deleteLength(before)
+            if (len > 0) ic.deleteSurroundingText(len, 0)
+        }
+        _uiState.update { it.copy(undoCorrection = null) }
+        updateAutoCapitalization()
+        refreshSuggestions()
+    }
+
+    private fun handleReturn() {
+        val ic = inputConnectionProvider() ?: return
+        val ctx = _uiState.value.editorContext
+        val action = ctx.returnAction
+        val isMultiLine = ctx.fieldType == InputFieldType.MULTI_LINE
+        lastSwipedWordLength = 0
+
+        if (isMultiLine || action == ReturnAction.NEW_LINE || action == ReturnAction.RETURN) {
+            ic.commitText("\n", 1)
+        } else {
+            val handled = ic.performEditorAction(
+                when (action) {
+                    ReturnAction.GO -> EditorInfo.IME_ACTION_GO
+                    ReturnAction.SEARCH -> EditorInfo.IME_ACTION_SEARCH
+                    ReturnAction.SEND -> EditorInfo.IME_ACTION_SEND
+                    ReturnAction.NEXT -> EditorInfo.IME_ACTION_NEXT
+                    ReturnAction.DONE -> EditorInfo.IME_ACTION_DONE
+                    else -> EditorInfo.IME_ACTION_UNSPECIFIED
+                }
+            )
+            if (!handled) {
+                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+            }
+        }
+        _uiState.update { it.copy(undoCorrection = null, pendingAutoCorrection = null) }
+        updateAutoCapitalization()
+        refreshSuggestions()
+    }
+
+    private fun commitDirectText(text: String) {
+        val ic = inputConnectionProvider() ?: return
+        ic.commitText(text, 1)
+        refreshSuggestions()
+    }
+
+    private fun updateAutoCapitalization() {
+        val state = _uiState.value
+        if (state.shiftState == ShiftState.CAPS_LOCK) return
+        if (state.settings.activeLanguage != KeyboardLanguage.ENGLISH) {
+            _uiState.update { it.copy(shiftState = ShiftState.OFF) }
+            return
+        }
+        if (!state.settings.autoCapitalizationEnabled || !state.editorContext.allowAutoCapitalize) {
+            _uiState.update { it.copy(shiftState = ShiftState.OFF) }
+            return
+        }
+        val ic = inputConnectionProvider() ?: return
+        val before = ic.getTextBeforeCursor(40, 0)?.toString().orEmpty()
+        val shouldCap = before.isEmpty() ||
+            before.endsWith("\n") ||
+            Regex("""[.!?]\s+$""").containsMatchIn(before)
+        _uiState.update {
+            it.copy(shiftState = if (shouldCap) ShiftState.SHIFTED else ShiftState.OFF)
+        }
+    }
+
+    private fun refreshSuggestions() {
+        val state = _uiState.value
+        if (!state.settings.predictiveTextEnabled || !state.editorContext.allowSuggestions) {
+            _uiState.update { it.copy(suggestions = emptyList(), pendingAutoCorrection = null, currentWord = "", inlineHint = null) }
+            return
+        }
+        val ic = inputConnectionProvider()
+        val currentWord = if (ic != null) extractWordBeforeCursor(ic) else ""
+        val previousWord = if (ic != null) extractPreviousWord(ic, currentWord) else ""
+
+        val result = predictionEngine.predict(
+            language = state.settings.activeLanguage,
+            currentWord = currentWord,
+            previousWord = previousWord,
+            personalWords = personalWords,
+            replacements = replacements,
+            learnedWords = learnedWords,
+            enableAutoCorrect = state.settings.autoCorrectionEnabled && state.editorContext.allowAutoCorrect,
+            enableEmojiSuggestion = state.settings.emojiSuggestionsEnabled
+        )
+
+        val inlineHint = if (state.settings.inlinePredictionsEnabled &&
+            currentWord.length >= 2 &&
+            result.suggestions.size >= 2 &&
+            result.suggestions[1].lowercase().startsWith(currentWord.lowercase()) &&
+            !result.suggestions[1].equals(currentWord, ignoreCase = true)
+        ) {
+            result.suggestions[1]
+        } else null
+
+        _uiState.update {
+            it.copy(
+                suggestions = result.suggestions,
+                pendingAutoCorrection = result.autoCorrection,
+                currentWord = currentWord,
+                inlineHint = inlineHint
+            )
+        }
+    }
+
+    private fun extractWordBeforeCursor(ic: InputConnection): String {
+        val before = ic.getTextBeforeCursor(32, 0)?.toString().orEmpty()
+        if (before.isEmpty()) return ""
+        val sb = StringBuilder()
+        for (i in before.length - 1 downTo 0) {
+            val ch = before[i]
+            if (isWordChar(ch)) sb.append(ch) else break
+        }
+        return sb.reverse().toString()
+    }
+
+    private fun extractPreviousWord(ic: InputConnection, currentWord: String): String {
+        val before = ic.getTextBeforeCursor(64, 0)?.toString().orEmpty()
+        val trimmed = before.dropLast(currentWord.length).trimEnd()
+        if (trimmed.isEmpty()) return ""
+        val sb = StringBuilder()
+        for (i in trimmed.length - 1 downTo 0) {
+            val ch = trimmed[i]
+            if (isWordChar(ch)) sb.append(ch) else break
+        }
+        return sb.reverse().toString()
+    }
+
+    private fun isWordChar(ch: Char): Boolean {
+        return ch.isLetterOrDigit() || ch == '\'' || ch in '\u0980'..'\u09FF'
+    }
+
+    private fun isEmojiString(s: String): Boolean {
+        return s.isNotEmpty() && s.any { Character.getType(it) == Character.OTHER_SYMBOL.toInt() || Character.isSurrogate(it) }
+    }
+
+    private fun learnWordIfAllowed(word: String) {
+        val state = _uiState.value
+        if (!state.settings.personalizedLearningEnabled) return
+        if (!state.editorContext.allowPersonalizedLearning) return
+        if (state.editorContext.isPasswordOrSensitive) return
+        val cleaned = word.trim()
+        if (cleaned.length < 2 || cleaned.any { it.isDigit() }) return
+        scope.launch {
+            repository.incrementLearnedWord(cleaned, state.settings.activeLanguage.code)
+        }
+    }
+}

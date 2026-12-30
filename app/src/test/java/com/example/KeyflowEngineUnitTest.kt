@@ -1,0 +1,448 @@
+package com.example
+
+import com.example.data.BanglaLayer
+import com.example.data.InputFieldType
+import com.example.data.KeyboardLanguage
+import com.example.data.PersonalWordEntity
+import com.example.data.ReturnAction
+import com.example.data.ShiftState
+import com.example.data.TextReplacementEntity
+import com.example.ime.BanglaConjunctEngine
+import com.example.ime.BanglaLayouts
+import com.example.ime.EmojiCatalog
+import com.example.ime.EnglishLayouts
+import com.example.ime.PredictionEngine
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class KeyflowEngineUnitTest {
+
+    private val predictor = PredictionEngine()
+
+    @Test
+    fun banglaVowelAfterConsonantConvertsToKar() {
+        val (del, commit) = BanglaConjunctEngine.resolveCommit('ক', "আ")
+        assertEquals(0, del)
+        assertEquals("া", commit)
+
+        val (del2, commit2) = BanglaConjunctEngine.resolveCommit('ম', "ই")
+        assertEquals(0, del2)
+        assertEquals("ি", commit2)
+    }
+
+    @Test
+    fun banglaHasantaOnlyAfterConsonantAndFormsConjuncts() {
+        val (delInvalid, commitInvalid) = BanglaConjunctEngine.resolveCommit(null, "্")
+        assertEquals(0, delInvalid)
+        assertEquals("", commitInvalid)
+
+        val (delValid, commitValid) = BanglaConjunctEngine.resolveCommit('ক', "্")
+        assertEquals(0, delValid)
+        assertEquals("্", commitValid)
+
+        val (delNext, commitNext) = BanglaConjunctEngine.resolveCommit('্', "ষ")
+        assertEquals(0, delNext)
+        assertEquals("ষ", commitNext)
+    }
+
+    @Test
+    fun banglaSmartVowelCompositionAndDeletion() {
+        val (del, commit) = BanglaConjunctEngine.resolveCommit('ে', "া")
+        assertEquals(1, del)
+        assertEquals("ো", commit)
+
+        assertEquals(2, BanglaConjunctEngine.deleteLength("😀"))
+        assertEquals(1, BanglaConjunctEngine.deleteLength("ক"))
+    }
+
+    @Test
+    fun englishPredictionAndAutocorrectWork() {
+        val res = predictor.predict(
+            language = KeyboardLanguage.ENGLISH,
+            currentWord = "teh",
+            previousWord = "",
+            personalWords = emptyList(),
+            replacements = emptyList(),
+            learnedWords = emptyList(),
+            enableAutoCorrect = true,
+            enableEmojiSuggestion = false
+        )
+        assertEquals("the", res.autoCorrection)
+        assertTrue(res.suggestions.contains("the"))
+    }
+
+    @Test
+    fun personalDictionaryBlocksAutocorrect() {
+        val res = predictor.predict(
+            language = KeyboardLanguage.ENGLISH,
+            currentWord = "Teh",
+            previousWord = "",
+            personalWords = listOf(PersonalWordEntity(word = "Teh")),
+            replacements = emptyList(),
+            learnedWords = emptyList(),
+            enableAutoCorrect = true,
+            enableEmojiSuggestion = false
+        )
+        assertNull(res.autoCorrection)
+    }
+
+    @Test
+    fun textReplacementExpandsShortcut() {
+        val replacements = listOf(TextReplacementEntity(shortcut = "omw", phrase = "On my way!"))
+        assertEquals("On my way!", predictor.checkReplacement("omw", replacements))
+        val res = predictor.predict(
+            language = KeyboardLanguage.ENGLISH,
+            currentWord = "omw",
+            previousWord = "",
+            personalWords = emptyList(),
+            replacements = replacements,
+            learnedWords = emptyList(),
+            enableAutoCorrect = true,
+            enableEmojiSuggestion = false
+        )
+        assertTrue(res.suggestions.contains("On my way!"))
+    }
+
+    @Test
+    fun banglaPredictionsAndBigramWork() {
+        val res = predictor.predict(
+            language = KeyboardLanguage.BANGLA,
+            currentWord = "",
+            previousWord = "আমি",
+            personalWords = emptyList(),
+            replacements = emptyList(),
+            learnedWords = emptyList(),
+            enableAutoCorrect = false,
+            enableEmojiSuggestion = false
+        )
+        assertTrue(res.suggestions.contains("ভালো"))
+    }
+
+    @Test
+    fun emojiSearchAndSuggestionsWork() {
+        val matches = EmojiCatalog.search("coffee")
+        assertTrue(matches.any { it.emoji == "☕" })
+        assertEquals("❤️", EmojiCatalog.suggestForWord("love"))
+        assertNotNull(EmojiCatalog.byCategory.values.flatten().firstOrNull { it.skinTones.isNotEmpty() })
+    }
+
+    @Test
+    fun layoutsContainExpectedRowsAndSpecialKeys() {
+        val enAlpha = EnglishLayouts.alphaRows(ShiftState.SHIFTED, InputFieldType.EMAIL, ReturnAction.NEXT, false, true)
+        assertEquals(4, enAlpha.size)
+        assertEquals("Q", enAlpha[0][0].output)
+        assertTrue(enAlpha[3].any { it.output == "@" })
+
+        val enUrl = EnglishLayouts.alphaRows(ShiftState.OFF, InputFieldType.URL, ReturnAction.GO, false, true)
+        assertTrue(enUrl[3].any { it.output == ".com" })
+
+        val bnAlpha = BanglaLayouts.alphaRows(BanglaLayer.PRIMARY, InputFieldType.TEXT, ReturnAction.RETURN, false, true)
+        assertEquals(4, bnAlpha.size)
+        assertTrue(bnAlpha[2].any { it.output == "্" })
+    }
+
+    @Test
+    fun quickPathDecodesSwipeTrailAndIgnoresTinyTap() {
+        val tinyTap = listOf(com.example.ime.NormalizedPoint(0.2f, 0.2f), com.example.ime.NormalizedPoint(0.21f, 0.2f))
+        assertTrue(com.example.ime.QuickPathEngine.decode(tinyTap).isEmpty())
+
+        // Approximate swipe across t -> h -> e
+        val trail = listOf(
+            com.example.ime.NormalizedPoint(0.45f, 0.17f), // t
+            com.example.ime.NormalizedPoint(0.49f, 0.30f),
+            com.example.ime.NormalizedPoint(0.55f, 0.45f),
+            com.example.ime.NormalizedPoint(0.60f, 0.50f), // h
+            com.example.ime.NormalizedPoint(0.45f, 0.36f),
+            com.example.ime.NormalizedPoint(0.32f, 0.25f),
+            com.example.ime.NormalizedPoint(0.25f, 0.17f)  // e
+        )
+        val matches = com.example.ime.QuickPathEngine.decode(trail)
+        assertTrue("Expected 'the' in $matches", matches.contains("the"))
+    }
+
+    @Test
+    fun smartPunctuationHandlesQuotesEmDashAndSpacing() {
+        assertEquals(0 to "“", com.example.ime.SmartPunctuation.transform("\"", "", true))
+        assertEquals(0 to "”", com.example.ime.SmartPunctuation.transform("\"", "Hello", true))
+        assertEquals(0 to "’", com.example.ime.SmartPunctuation.transform("'", "don", true))
+        assertEquals(1 to "—", com.example.ime.SmartPunctuation.transform("-", "wait-", true))
+        assertEquals(1 to ".", com.example.ime.SmartPunctuation.transform(".", "hello ", true))
+        assertEquals(0 to "\"", com.example.ime.SmartPunctuation.transform("\"", "hello", false))
+    }
+
+    @Test
+    fun expandedEmojiCatalogIncludesFlagsAndSequences() {
+        val flags = EmojiCatalog.search("bangladesh")
+        assertTrue(flags.any { it.emoji == "🇧🇩" })
+        val family = EmojiCatalog.search("family")
+        assertTrue(family.isNotEmpty())
+        val math = EmojiCatalog.search("infinity")
+        assertTrue(math.any { it.emoji == "∞" })
+    }
+
+    @Test
+    fun liquidGlassAndMotionRespectAccessibilitySettings() {
+        val liquid = com.example.ime.ui.resolveGlassMaterial(
+            com.example.data.KeyboardSettings(glassStyle = com.example.data.GlassStyle.LIQUID_GLASS),
+            isDark = false
+        )
+        assertTrue(liquid.isGlassActive)
+
+        val reduced = com.example.ime.ui.resolveGlassMaterial(
+            com.example.data.KeyboardSettings(
+                glassStyle = com.example.data.GlassStyle.LIQUID_GLASS,
+                reduceTransparency = true
+            ),
+            isDark = false
+        )
+        assertEquals(com.example.data.GlassStyle.CLASSIC, reduced.effectiveStyle)
+        assertEquals(1.0f, reduced.surfaceAlpha, 0.001f)
+
+        val motionOff = com.example.ime.ui.KeyboardMotionSpec.from(
+            com.example.data.KeyboardSettings(reduceMotion = true)
+        )
+        assertEquals(0, motionOff.keyPressDurationMs)
+        assertEquals(0, motionOff.layoutSwitchDurationMs)
+    }
+
+    @Test
+    fun breakIteratorHandlesZwjFlagsDiacriticsAndBanglaNukta() {
+        val family = "👨‍👩‍👧‍👦"
+        assertEquals(family.length, BanglaConjunctEngine.deleteLength("Hi $family"))
+        assertEquals(family.length, BanglaConjunctEngine.nextGraphemeLength("${family}x"))
+
+        val flag = "🇧🇩"
+        assertEquals(flag.length, BanglaConjunctEngine.deleteLength(flag))
+        assertEquals(flag.length, BanglaConjunctEngine.nextGraphemeLength(flag))
+
+        val accented = "e\u0301"
+        assertEquals(accented.length, BanglaConjunctEngine.deleteLength("caf$accented"))
+
+        val nukta = "\u09A1\u09BC" // ড় decomposed
+        assertEquals(nukta.length, BanglaConjunctEngine.deleteLength(nukta))
+        assertEquals(nukta.length, BanglaConjunctEngine.nextGraphemeLength(nukta))
+    }
+
+    @Test
+    fun previewEditorSupportsFullTypingLifecycleAndEditing() {
+        val ctrl = com.example.ime.PreviewEditorController()
+        val settings = com.example.data.KeyboardSettings()
+        val replacements = listOf(TextReplacementEntity(shortcut = "omw", phrase = "On my way!"))
+        ctrl.syncConfig(settings = settings, replacements = replacements)
+
+        // Auto-cap starts SHIFTED -> first letter uppercase, then resets to OFF
+        assertEquals(ShiftState.SHIFTED, ctrl.shiftState)
+        ctrl.onKeyPress(com.example.ime.KeySpec("en_h", "H", "H"))
+        assertEquals("H", ctrl.textValue.text)
+        assertEquals(ShiftState.OFF, ctrl.shiftState)
+
+        // Regular lowercase letters
+        listOf("e", "l", "l", "o").forEach {
+            ctrl.onKeyPress(com.example.ime.KeySpec("en_$it", it, it))
+        }
+        assertEquals("Hello", ctrl.textValue.text)
+
+        // Backspace deletes single letter
+        ctrl.onKeyPress(com.example.ime.KeySpec("backspace", "", type = com.example.ime.KeyType.BACKSPACE))
+        assertEquals("Hell", ctrl.textValue.text)
+
+        // Enter inserts newline and re-enables auto-cap
+        ctrl.onKeyPress(com.example.ime.KeySpec("return", "return", type = com.example.ime.KeyType.RETURN))
+        assertEquals("Hell\n", ctrl.textValue.text)
+        assertEquals(ShiftState.SHIFTED, ctrl.shiftState)
+
+        // Space + text replacement expansion
+        ctrl.clearText()
+        ctrl.onKeyPress(com.example.ime.KeySpec("shift", "", type = com.example.ime.KeyType.SHIFT)) // OFF
+        assertEquals(ShiftState.OFF, ctrl.shiftState)
+        listOf("o", "m", "w").forEach {
+            ctrl.onKeyPress(com.example.ime.KeySpec("en_$it", it, it))
+        }
+        ctrl.onKeyPress(com.example.ime.KeySpec("space", " ", " ", type = com.example.ime.KeyType.SPACE))
+        assertEquals("On my way! ", ctrl.textValue.text)
+        assertNotNull(ctrl.undoCorrection)
+
+        // Undo auto-correction / replacement
+        ctrl.onUndoAutoCorrection()
+        assertEquals("omw ", ctrl.textValue.text)
+
+        // Caps Lock toggle on double-tap Shift
+        ctrl.onKeyPress(com.example.ime.KeySpec("shift", "", type = com.example.ime.KeyType.SHIFT))
+        ctrl.onKeyPress(com.example.ime.KeySpec("shift", "", type = com.example.ime.KeyType.SHIFT))
+        assertEquals(ShiftState.CAPS_LOCK, ctrl.shiftState)
+        ctrl.onKeyPress(com.example.ime.KeySpec("shift", "", type = com.example.ime.KeyType.SHIFT))
+        assertEquals(ShiftState.OFF, ctrl.shiftState)
+
+        // Numbers & symbols mode switch
+        ctrl.onKeyPress(com.example.ime.KeySpec("mode_left", "123", type = com.example.ime.KeyType.MODE_SWITCH, targetMode = "NUMBERS"))
+        assertEquals(com.example.data.KeyboardLayoutMode.NUMBERS, ctrl.layoutMode)
+        ctrl.onKeyPress(com.example.ime.KeySpec("num_7", "7", "7"))
+        ctrl.onKeyPress(com.example.ime.KeySpec("to_symbols", "#+=", type = com.example.ime.KeyType.MODE_SWITCH, targetMode = "SYMBOLS"))
+        assertEquals(com.example.data.KeyboardLayoutMode.SYMBOLS, ctrl.layoutMode)
+        ctrl.onKeyPress(com.example.ime.KeySpec("sym1_#", "#", "#"))
+        assertEquals("omw 7#", ctrl.textValue.text)
+
+        // Double-space period
+        ctrl.clearText()
+        ctrl.onKeyPress(com.example.ime.KeySpec("shift", "", type = com.example.ime.KeyType.SHIFT))
+        listOf("h", "i").forEach { ctrl.onKeyPress(com.example.ime.KeySpec("en_$it", it, it)) }
+        ctrl.onKeyPress(com.example.ime.KeySpec("space", " ", " ", type = com.example.ime.KeyType.SPACE))
+        ctrl.onKeyPress(com.example.ime.KeySpec("space", " ", " ", type = com.example.ime.KeyType.SPACE))
+        assertEquals("hi. ", ctrl.textValue.text)
+
+        // ZWJ emoji delete removes entire family emoji in one press
+        ctrl.onEmojiSelected("👨‍👩‍👧‍👦")
+        assertEquals("hi. 👨‍👩‍👧‍👦", ctrl.textValue.text)
+        ctrl.onKeyPress(com.example.ime.KeySpec("backspace", "", type = com.example.ime.KeyType.BACKSPACE))
+        assertEquals("hi. ", ctrl.textValue.text)
+
+        // Autocorrect + undo
+        ctrl.clearText()
+        ctrl.onKeyPress(com.example.ime.KeySpec("shift", "", type = com.example.ime.KeyType.SHIFT))
+        listOf("t", "e", "h").forEach { ctrl.onKeyPress(com.example.ime.KeySpec("en_$it", it, it)) }
+        ctrl.onKeyPress(com.example.ime.KeySpec("space", " ", " ", type = com.example.ime.KeyType.SPACE))
+        assertEquals("the ", ctrl.textValue.text)
+        ctrl.onUndoAutoCorrection()
+        assertEquals("teh ", ctrl.textValue.text)
+
+        // QuickPath swipe + whole-word delete (switch back to ALPHA from SYMBOLS first)
+        ctrl.onKeyPress(com.example.ime.KeySpec("mode_left", "ABC", type = com.example.ime.KeyType.MODE_SWITCH, targetMode = "ALPHA"))
+        ctrl.clearText()
+        val trail = listOf(
+            com.example.ime.NormalizedPoint(0.45f, 0.17f),
+            com.example.ime.NormalizedPoint(0.49f, 0.30f),
+            com.example.ime.NormalizedPoint(0.55f, 0.45f),
+            com.example.ime.NormalizedPoint(0.60f, 0.50f),
+            com.example.ime.NormalizedPoint(0.45f, 0.36f),
+            com.example.ime.NormalizedPoint(0.32f, 0.25f),
+            com.example.ime.NormalizedPoint(0.25f, 0.17f)
+        )
+        ctrl.onSwipeTrailCompleted(trail)
+        assertTrue(ctrl.textValue.text.isNotEmpty())
+        ctrl.onKeyPress(com.example.ime.KeySpec("backspace", "", type = com.example.ime.KeyType.BACKSPACE))
+        assertEquals("", ctrl.textValue.text)
+
+        // Edit panel: Select All, Copy, Cut, Paste, Undo, Redo
+        ctrl.clearText()
+        ctrl.onKeyPress(com.example.ime.KeySpec("en_a", "A", "A"))
+        ctrl.onKeyPress(com.example.ime.KeySpec("en_b", "b", "b"))
+        var copied = ""
+        ctrl.onTextEditAction(com.example.ime.ui.TextEditAction.SELECT_ALL)
+        ctrl.onTextEditAction(com.example.ime.ui.TextEditAction.COPY, onWriteClipboard = { copied = it })
+        assertEquals("Ab", copied)
+        ctrl.onTextEditAction(com.example.ime.ui.TextEditAction.CUT, onWriteClipboard = { copied = it })
+        assertEquals("", ctrl.textValue.text)
+        ctrl.onTextEditAction(com.example.ime.ui.TextEditAction.PASTE)
+        assertEquals("Ab", ctrl.textValue.text)
+        ctrl.onTextEditAction(com.example.ime.ui.TextEditAction.UNDO)
+        assertEquals("", ctrl.textValue.text)
+        ctrl.onTextEditAction(com.example.ime.ui.TextEditAction.REDO)
+        assertEquals("Ab", ctrl.textValue.text)
+
+        // Bangla conjunct typing
+        ctrl.clearText()
+        ctrl.selectLanguage(KeyboardLanguage.BANGLA)
+        ctrl.onKeyPress(com.example.ime.KeySpec("bn_ক", "ক", "ক"))
+        ctrl.onKeyPress(com.example.ime.KeySpec("bn_hasanta", "্", "্", type = com.example.ime.KeyType.BANGLA_HASANTA))
+        ctrl.onKeyPress(com.example.ime.KeySpec("bn_ষ", "ষ", "ষ"))
+        assertEquals("ক্ষ", ctrl.textValue.text)
+
+        // Password mode blocks suggestions and clipboard paste
+        ctrl.setEditorFieldType(InputFieldType.PASSWORD)
+        assertTrue(ctrl.suggestions.isEmpty())
+        val beforePwd = ctrl.textValue.text
+        ctrl.onClipboardPaste(com.example.data.ClipboardItemEntity(content = "secret", createdAt = 1L))
+        assertEquals(beforePwd, ctrl.textValue.text)
+    }
+
+    @Test
+    fun allTenThemePresetsProduceDistinctAccessibleMaterialsAndPalettes() {
+        val presets = com.example.data.KeyboardThemePreset.entries
+        assertEquals(10, presets.size)
+
+        val resolvedKeys = presets.map { preset ->
+            val settings = com.example.data.KeyboardSettings(
+                activeThemePreset = preset,
+                glassStyle = preset.recommendedGlass,
+                cornerRadiusDp = 10f
+            )
+            val glass = com.example.ime.ui.resolveGlassMaterial(settings, isDark = false)
+            assertEquals(10f, glass.cornerRadiusDp, 0.01f)
+            val colors = com.example.ime.ui.resolveKeyboardColors(glass)
+            Triple(preset, colors.background, colors.keyBg)
+        }
+
+        val amoled = resolvedKeys.first { it.first == com.example.data.KeyboardThemePreset.DEEP_AMOLED }
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF000000), amoled.second)
+
+        // Ensure at least 8 distinct background colors across the 10 presets in light context
+        val distinctBgs = resolvedKeys.map { it.second }.distinct()
+        assertTrue("Expected distinct theme backgrounds, got ${distinctBgs.size}", distinctBgs.size >= 8)
+
+        // High contrast + reduce transparency forces solid classic fallback
+        val fallback = com.example.ime.ui.resolveGlassMaterial(
+            com.example.data.KeyboardSettings(
+                activeThemePreset = com.example.data.KeyboardThemePreset.CRYSTAL_GLASS,
+                reduceTransparency = true,
+                highContrast = true
+            ),
+            isDark = true
+        )
+        assertEquals(com.example.data.GlassStyle.CLASSIC, fallback.effectiveStyle)
+        assertEquals(1.0f, fallback.surfaceAlpha, 0.001f)
+    }
+
+    @Test
+    fun customThemeSerializationRoundTripsSafely() {
+        val sample = listOf(
+            com.example.data.CustomThemeRecord(
+                id = "t1",
+                name = "Ocean Night",
+                basePreset = com.example.data.KeyboardThemePreset.CUSTOM_GRADIENT,
+                appearanceMode = com.example.data.AppearanceMode.DARK,
+                glassStyle = com.example.data.GlassStyle.LIQUID_GLASS,
+                glassIntensity = 0.8f,
+                glassTransparency = 0.65f,
+                keySurfaceOpacity = 0.84f,
+                backgroundOpacity = 0.91f,
+                glassBlurIntensity = 0.7f,
+                glassReflectionIntensity = 0.75f,
+                glassShadowDepth = 0.6f,
+                glassHighlightIntensity = 0.82f,
+                cornerRadiusDp = 11.5f,
+                customGradientIndex = 1
+            )
+        )
+        val encoded = com.example.data.KeyboardPreferences.encodeCustomThemes(sample)
+        val decoded = com.example.data.KeyboardPreferences.decodeCustomThemes(encoded)
+        assertEquals(1, decoded.size)
+        assertEquals("Ocean Night", decoded[0].name)
+        assertEquals(11.5f, decoded[0].cornerRadiusDp, 0.01f)
+        assertEquals(1, decoded[0].customGradientIndex)
+        assertEquals(com.example.data.KeyboardThemePreset.CUSTOM_GRADIENT, decoded[0].basePreset)
+        assertTrue(com.example.data.KeyboardPreferences.decodeCustomThemes("").isEmpty())
+    }
+
+    @Test
+    fun unifiedMotionSpecScalesProperlyAndHonorsReduceMotion() {
+        val full = com.example.ime.ui.KeyboardMotionSpec.from(
+            com.example.data.KeyboardSettings(reduceMotion = false, animationIntensity = 1.0f)
+        )
+        assertTrue(full.isActive)
+        assertTrue(full.keyPressDurationMs > 0)
+        assertTrue(full.popupDurationMs > 0)
+        assertTrue(full.themeTransitionDurationMs > 0)
+        assertTrue(full.screenTransitionDurationMs > 0)
+
+        val off = com.example.ime.ui.KeyboardMotionSpec.from(
+            com.example.data.KeyboardSettings(reduceMotion = true, animationIntensity = 1.0f)
+        )
+        assertEquals(0, off.keyPressDurationMs)
+        assertEquals(0, off.popupDurationMs)
+        assertEquals(0, off.themeTransitionDurationMs)
+        assertEquals(0, off.screenTransitionDurationMs)
+    }
+}

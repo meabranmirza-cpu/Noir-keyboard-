@@ -1,0 +1,560 @@
+package com.example.app.screens
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Book
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.EmojiEmotions
+import androidx.compose.material.icons.rounded.Gesture
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MotionPhotosOff
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Shortcut
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.Spellcheck
+import androidx.compose.material.icons.rounded.Tablet
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.example.app.components.IosGroupedCard
+import com.example.app.components.IosNavigationRow
+import com.example.app.components.IosRowDivider
+import com.example.app.components.IosSectionFooter
+import com.example.app.components.IosSectionHeader
+import com.example.app.components.IosSegmentedPicker
+import com.example.app.components.IosSliderRow
+import com.example.app.components.IosToggleRow
+import com.example.data.KeyboardSettings
+import com.example.data.TabletLayoutMode
+import kotlin.math.roundToInt
+
+@Composable
+fun SettingsScreen(
+    settings: KeyboardSettings,
+    personalWordCount: Int,
+    replacementCount: Int,
+    clipboardCount: Int,
+    onSetToggle: (String, Boolean) -> Unit,
+    onSetFloat: (String, Float) -> Unit,
+    onSetHapticStrength: (Float) -> Unit,
+    onSetHeightScale: (Float) -> Unit,
+    onSetTabletLayout: (TabletLayoutMode) -> Unit,
+    onClearRecentEmojis: () -> Unit,
+    onResetDictionary: () -> Unit,
+    onNavigateLiquidGlass: () -> Unit,
+    onNavigateAppearance: () -> Unit,
+    onNavigateLanguages: () -> Unit,
+    onNavigateDictionary: () -> Unit,
+    onNavigateReplacements: () -> Unit,
+    onNavigateClipboard: () -> Unit,
+    onNavigatePrivacy: () -> Unit,
+    onResetPreferences: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var showResetDialog by remember { mutableStateOf(false) }
+    var showResetDictDialog by remember { mutableStateOf(false) }
+
+    var hasMicPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasMicPermission = granted
+        onSetToggle("voice", granted)
+    }
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(bottom = 36.dp)
+    ) {
+        item {
+            Text(
+                text = "Settings",
+                style = MaterialTheme.typography.displaySmall,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
+            )
+        }
+
+        // A. General
+        item {
+            IosSectionHeader("General")
+            IosGroupedCard {
+                IosNavigationRow(
+                    title = "Languages",
+                    value = "${settings.enabledLanguages.size}",
+                    icon = Icons.Rounded.Language,
+                    iconBg = Color(0xFF34C759),
+                    tag = "nav_languages",
+                    onClick = onNavigateLanguages
+                )
+                IosRowDivider()
+                IosNavigationRow(
+                    title = "Themes & Liquid Glass",
+                    value = settings.activeThemePreset.label,
+                    icon = Icons.Rounded.AutoAwesome,
+                    iconBg = Color(0xFF5AC8FA),
+                    tag = "nav_liquid_glass",
+                    onClick = onNavigateLiquidGlass
+                )
+                IosRowDivider()
+                IosNavigationRow(
+                    title = "Appearance & Layout",
+                    value = settings.appearanceMode.label,
+                    icon = Icons.Rounded.Palette,
+                    iconBg = Color(0xFF007AFF),
+                    tag = "nav_appearance",
+                    onClick = onNavigateAppearance
+                )
+                IosRowDivider()
+                IosSliderRow(
+                    title = "Keyboard Height",
+                    valueLabel = "${(settings.keyboardHeightScale * 100).roundToInt()}%",
+                    value = settings.keyboardHeightScale,
+                    valueRange = 0.85f..1.25f,
+                    onValueChange = onSetHeightScale
+                )
+                IosRowDivider()
+                IosNavigationRow(
+                    title = "One-Handed Mode",
+                    value = settings.oneHandedMode.label,
+                    icon = Icons.Rounded.Smartphone,
+                    iconBg = Color(0xFF30B0C7),
+                    onClick = onNavigateAppearance
+                )
+                IosRowDivider()
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Tablet Layout",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    val tModes = TabletLayoutMode.entries
+                    IosSegmentedPicker(
+                        options = tModes.map { it.label },
+                        selectedIndex = tModes.indexOf(settings.tabletLayoutMode).coerceAtLeast(0),
+                        onSelected = { onSetTabletLayout(tModes[it]) }
+                    )
+                }
+            }
+            IosSectionFooter("Floating (draggable & pinch-to-resize) and Split layouts activate automatically on tablet-width screens.")
+        }
+
+        // B. Typing
+        item {
+            IosSectionHeader("Typing")
+            IosGroupedCard {
+                IosToggleRow(
+                    title = "QuickPath Swipe Typing",
+                    subtitle = "Slide continuously across English keys to type words",
+                    checked = settings.swipeTypingEnabled,
+                    icon = Icons.Rounded.Gesture,
+                    iconBg = Color(0xFF0A84FF),
+                    tag = "toggle_swipe",
+                    onCheckedChange = { onSetToggle("swipe_typing", it) }
+                )
+                IosRowDivider()
+                IosToggleRow(
+                    title = "Auto-Correction",
+                    subtitle = "Fix common English typos on space",
+                    checked = settings.autoCorrectionEnabled,
+                    icon = Icons.Rounded.AutoFixHigh,
+                    iconBg = Color(0xFF007AFF),
+                    tag = "toggle_autocorrect",
+                    onCheckedChange = { onSetToggle("auto_correct", it) }
+                )
+                IosRowDivider()
+                IosToggleRow(
+                    title = "Predictive Text",
+                    subtitle = "3-word suggestion bar above keys",
+                    checked = settings.predictiveTextEnabled,
+                    icon = Icons.Rounded.Spellcheck,
+                    iconBg = Color(0xFF30D158),
+                    tag = "toggle_predictive",
+                    onCheckedChange = { onSetToggle("predictive", it) }
+                )
+                IosRowDivider()
+                IosToggleRow(
+                    title = "Inline Predictions",
+                    subtitle = "Highlight top completion match as you type",
+                    checked = settings.inlinePredictionsEnabled,
+                    onCheckedChange = { onSetToggle("inline_predictions", it) }
+                )
+                IosRowDivider()
+                IosToggleRow(
+                    title = "Auto-Capitalization",
+                    checked = settings.autoCapitalizationEnabled,
+                    icon = Icons.Rounded.TextFields,
+                    iconBg = Color(0xFF5856D6),
+                    onCheckedChange = { onSetToggle("auto_cap", it) }
+                )
+                IosRowDivider()
+                IosToggleRow(
+                    title = "Enable Caps Lock",
+                    subtitle = "Double-tap Shift to lock uppercase",
+                    checked = settings.capsLockEnabled,
+                    onCheckedChange = { onSetToggle("caps_lock", it) }
+                )
+                IosRowDivider()
+                IosToggleRow(
+                    title = "“.” Shortcut",
+                    subtitle = "Double-tap spacebar for period or dari",
+                    checked = settings.doubleSpacePeriodEnabled,
+                    onCheckedChange = { onSetToggle("double_space", it) }
+                )
+                IosRowDivider()
+                IosToggleRow(
+                    title = "Smart Punctuation",
+                    subtitle = "Curly quotes, em-dash (--), and spacing cleanup",
+                    checked = settings.smartPunctuationEnabled,
+                    onCheckedChange = { onSetToggle("smart_punctuation", it) }
+                )
+                IosRowDivider()
+                IosToggleRow(
+                    title = "Long-Press Alternates",
+                    subtitle = "Accented letters, symbols, and conjuncts",
+                    checked = settings.longPressAlternatesEnabled,
+                    onCheckedChange = { onSetToggle("long_press_alts", it) }
+                )
+            }
+        }
+
+        // C. Feedback & Motion
+        item {
+            IosSectionHeader("Feedback & Motion")
+            IosGroupedCard {
+                IosToggleRow(
+                    title = "Keypress Sound",
+                    checked = settings.soundEnabled,
+                    icon = Icons.Rounded.GraphicEq,
+                    iconBg = Color(0xFFFF2D55),
+                    tag = "toggle_sound",
+                    onCheckedChange = { onSetToggle("sound", it) }
+                )
+                if (settings.soundEnabled) {
+                    IosRowDivider()
+                    IosSliderRow(
+                        title = "Sound Volume",
+                        valueLabel = "${(settings.soundVolume * 100).roundToInt()}%",
+                        value = settings.soundVolume,
+                        valueRange = 0.1f..1.0f,
+                        onValueChange = { onSetFloat("sound_volume", it) }
+                    )
+                }
+                IosRowDivider()
+                IosToggleRow(
+                    title = "Haptic Feedback",
+                    checked = settings.hapticsEnabled,
+                    icon = Icons.Rounded.Vibration,
+                    iconBg = Color(0xFFFF9500),
+                    tag = "toggle_haptics",
+                    onCheckedChange = { onSetToggle("haptics", it) }
+                )
+                if (settings.hapticsEnabled) {
+                    IosRowDivider()
+                    IosSliderRow(
+                        title = "Haptic Strength",
+                        valueLabel = "${(settings.hapticStrength * 100).roundToInt()}%",
+                        value = settings.hapticStrength,
+                        valueRange = 0.1f..1.0f,
+                        onValueChange = onSetHapticStrength
+                    )
+                }
+                IosRowDivider()
+                IosToggleRow(
+                    title = "Special-Key Feedback",
+                    subtitle = "Distinct tactile feel for Shift, Delete, Return & Space",
+                    checked = settings.specialKeyFeedback,
+                    onCheckedChange = { onSetToggle("special_key_feedback", it) }
+                )
+                IosRowDivider()
+                IosToggleRow(
+                    title = "Character Preview",
+                    subtitle = "Pop up pressed letter above keycap",
+                    checked = settings.characterPreviewEnabled,
+                    icon = Icons.Rounded.Visibility,
+                    iconBg = Color(0xFF64D2FF),
+                    onCheckedChange = { onSetToggle("preview", it) }
+                )
+                IosRowDivider()
+                IosToggleRow(
+                    title = "Suggestion Toolbar",
+                    checked = settings.showToolbar,
+                    onCheckedChange = { onSetToggle("toolbar", it) }
+                )
+                IosRowDivider()
+                IosSliderRow(
+                    title = "Animation Intensity",
+                    valueLabel = "${(settings.animationIntensity * 100).roundToInt()}%",
+                    value = settings.animationIntensity,
+                    valueRange = 0f..1f,
+                    onValueChange = { onSetFloat("anim_intensity", it) }
+                )
+            }
+        }
+
+        // D. Emoji, Clipboard & Dictation
+        item {
+            IosSectionHeader("Emoji, Clipboard & Dictation")
+            IosGroupedCard {
+                IosToggleRow(
+                    title = "Emoji Key & Button",
+                    checked = settings.showEmojiKey,
+                    icon = Icons.Rounded.EmojiEmotions,
+                    iconBg = Color(0xFFFFCC00),
+                    onCheckedChange = { onSetToggle("emoji_key", it) }
+                )
+                IosRowDivider()
+                IosToggleRow(
+                    title = "Emoji Suggestions",
+                    checked = settings.emojiSuggestionsEnabled,
+                    onCheckedChange = { onSetToggle("emoji_suggestions", it) }
+                )
+                IosRowDivider()
+                IosToggleRow(
+                    title = "Skin-Tone Variations",
+                    checked = settings.showSkinToneHints,
+                    onCheckedChange = { onSetToggle("skin_tone", it) }
+                )
+                IosRowDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onClearRecentEmojis() }
+                        .padding(horizontal = 14.dp, vertical = 13.dp)
+                ) {
+                    Text(
+                        text = "Clear Recent Emojis",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                IosRowDivider()
+                IosNavigationRow(
+                    title = "Clipboard History",
+                    value = if (settings.clipboardHistoryEnabled) "$clipboardCount saved" else "Off",
+                    icon = Icons.Rounded.ContentPaste,
+                    iconBg = Color(0xFF00C7BE),
+                    tag = "nav_clipboard",
+                    onClick = onNavigateClipboard
+                )
+                IosRowDivider()
+                IosToggleRow(
+                    title = "Voice Dictation",
+                    subtitle = if (hasMicPermission) "Microphone permission granted" else "Tap to grant microphone permission",
+                    checked = settings.voiceTypingEnabled && hasMicPermission,
+                    icon = Icons.Rounded.Mic,
+                    iconBg = Color(0xFFFF3B30),
+                    onCheckedChange = { enabled ->
+                        if (enabled && !hasMicPermission) {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        } else {
+                            onSetToggle("voice", enabled)
+                        }
+                    }
+                )
+            }
+        }
+
+        // E. Personalization
+        item {
+            IosSectionHeader("Personalization")
+            IosGroupedCard {
+                IosNavigationRow(
+                    title = "Personal Dictionary",
+                    value = "$personalWordCount words",
+                    icon = Icons.Rounded.Book,
+                    iconBg = Color(0xFFAF52DE),
+                    tag = "nav_dictionary",
+                    onClick = onNavigateDictionary
+                )
+                IosRowDivider()
+                IosNavigationRow(
+                    title = "Text Replacement",
+                    value = "$replacementCount",
+                    icon = Icons.Rounded.Shortcut,
+                    iconBg = Color(0xFFFF9500),
+                    tag = "nav_replacements",
+                    onClick = onNavigateReplacements
+                )
+                IosRowDivider()
+                IosToggleRow(
+                    title = "Learn New Words Locally",
+                    subtitle = "Disabled automatically inside password & private fields",
+                    checked = settings.personalizedLearningEnabled,
+                    icon = Icons.Rounded.Psychology,
+                    iconBg = Color(0xFF5856D6),
+                    onCheckedChange = { onSetToggle("personalized_learning", it) }
+                )
+                IosRowDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showResetDictDialog = true }
+                        .padding(horizontal = 14.dp, vertical = 13.dp)
+                ) {
+                    Text(
+                        text = "Reset Learned Dictionary",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        }
+
+        // F. Accessibility
+        item {
+            IosSectionHeader("Accessibility")
+            IosGroupedCard {
+                IosToggleRow(
+                    title = "Reduce Motion",
+                    subtitle = "Replace springs and slides with instant transitions",
+                    checked = settings.reduceMotion,
+                    icon = Icons.Rounded.MotionPhotosOff,
+                    iconBg = Color(0xFF636366),
+                    onCheckedChange = { onSetToggle("reduce_motion", it) }
+                )
+                IosRowDivider()
+                IosToggleRow(
+                    title = "Reduce Transparency",
+                    subtitle = "Use solid surfaces instead of Liquid Glass",
+                    checked = settings.reduceTransparency,
+                    icon = Icons.Rounded.AccessibilityNew,
+                    iconBg = Color(0xFF007AFF),
+                    onCheckedChange = { onSetToggle("reduce_transparency", it) }
+                )
+                IosRowDivider()
+                IosToggleRow(
+                    title = "High Contrast",
+                    subtitle = "Stronger key borders and text separation",
+                    checked = settings.highContrast,
+                    icon = Icons.Rounded.Contrast,
+                    iconBg = Color(0xFF1C1C1E),
+                    onCheckedChange = { onSetToggle("high_contrast", it) }
+                )
+            }
+            IosSectionFooter("All keys include TalkBack roles and clear accessibility labels.")
+        }
+
+        // G. About & Privacy
+        item {
+            IosSectionHeader("About & Privacy")
+            IosGroupedCard {
+                IosNavigationRow(
+                    title = "Privacy & Permissions",
+                    value = "On-device",
+                    icon = Icons.Rounded.Security,
+                    iconBg = Color(0xFF5856D6),
+                    onClick = onNavigatePrivacy
+                )
+                IosRowDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Version", style = MaterialTheme.typography.bodyLarge)
+                    }
+                    Text("1.1.0", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                IosRowDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showResetDialog = true }
+                        .testTag("reset_preferences_button")
+                        .padding(horizontal = 14.dp, vertical = 14.dp)
+                ) {
+                    Text(
+                        text = "Reset Keyboard Preferences",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+            IosSectionFooter("Keyflow has no INTERNET permission and never transmits typed text, passwords, or clipboard data.")
+        }
+    }
+
+    if (showResetDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetDialog = false },
+            title = { Text("Reset Preferences?") },
+            text = { Text("Restores Liquid Glass, appearance, height, feedback, and typing toggles to defaults. Your personal dictionary stays intact.") },
+            confirmButton = {
+                TextButton(onClick = { onResetPreferences(); showResetDialog = false }) {
+                    Text("Reset", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showResetDictDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetDictDialog = false },
+            title = { Text("Reset Learned Dictionary?") },
+            text = { Text("Clears locally learned word frequencies. Manually added Personal Dictionary entries are preserved.") },
+            confirmButton = {
+                TextButton(onClick = { onResetDictionary(); showResetDictDialog = false }) {
+                    Text("Clear", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetDictDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+}
