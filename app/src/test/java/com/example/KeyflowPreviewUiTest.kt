@@ -55,11 +55,13 @@ class KeyflowPreviewUiTest {
                         onAlternateSelected = controller::onAlternateSelected,
                         onSwipeTrailCompleted = controller::onSwipeTrailCompleted,
                         onSuggestionSelected = controller::onSuggestionSelected,
+                        onRemoveDuplicateWord = controller::onRemoveDuplicateWord,
                         onUndoCorrection = controller::onUndoAutoCorrection,
                         onEmojiSelected = controller::onEmojiSelected,
                         onToggleEmoji = controller::toggleEmoji,
                         onToggleClipboard = controller::toggleClipboard,
                         onToggleTextEdit = controller::toggleTextEdit,
+                        onToggleQuickSettings = controller::toggleQuickSettings,
                         onTextEditAction = { controller.onTextEditAction(it) },
                         onCloseOverlay = controller::closeOverlay,
                         onClipboardPaste = controller::onClipboardPaste,
@@ -273,5 +275,40 @@ class KeyflowPreviewUiTest {
 
         assertEquals("10@a", controller.textValue.text)
         assertTrue(controller.suggestions.isEmpty())
+    }
+
+    @Test
+    fun quickSettingsButtonOpensPanelAndClosesToAlpha() {
+        val controller = PreviewEditorController()
+        setPreviewContent(controller)
+
+        composeRule.onNodeWithTag("bottom_quick_settings_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(KeyboardLayoutMode.QUICK_SETTINGS, controller.layoutMode)
+        composeRule.onNodeWithTag("quick_settings_panel").assertExists()
+
+        composeRule.onNodeWithTag("bottom_quick_settings_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(KeyboardLayoutMode.ALPHA, controller.layoutMode)
+    }
+
+    @Test
+    fun duplicateWordChipRemovesOnlyRepeatedWord() {
+        val controller = PreviewEditorController()
+        setPreviewContent(
+            controller,
+            KeyboardSettings(
+                autoCorrectionEnabled = false,
+                duplicateWordDetectionEnabled = true
+            )
+        )
+        "the the ".forEach { ch ->
+            controller.onKeyPress(com.example.ime.KeySpec("k_$ch", ch.toString(), ch.toString(), com.example.ime.KeyType.CHAR))
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("remove_duplicate_word_chip").assertExists().performClick()
+        composeRule.waitForIdle()
+        assertEquals("the ", controller.textValue.text)
+        assertEquals(null, controller.duplicateWord)
     }
 }

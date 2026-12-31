@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -61,6 +62,14 @@ class KeyboardPreferences(private val context: Context) {
         val CHAR_PREVIEW = booleanPreferencesKey("char_preview")
         val LONG_PRESS_ALTS = booleanPreferencesKey("long_press_alts")
         val PASSWORD_NUMBER_ROW = booleanPreferencesKey("password_number_row")
+        val DEDICATED_NUMBER_ROW = booleanPreferencesKey("dedicated_number_row")
+        val BACKSPACE_SWIPE_DELETE = booleanPreferencesKey("backspace_swipe_delete")
+        val AUTO_PAIR_BRACKETS = booleanPreferencesKey("auto_pair_brackets")
+        val DUPLICATE_WORD_DETECTION = booleanPreferencesKey("duplicate_word_detection")
+        val STATS_KEYSTROKES = longPreferencesKey("stats_keystrokes")
+        val STATS_WORDS = longPreferencesKey("stats_words_typed")
+        val STATS_CORRECTIONS = longPreferencesKey("stats_corrections_applied")
+        val STATS_SNIPPETS = longPreferencesKey("stats_snippets_expanded")
         val HEIGHT_SCALE = floatPreferencesKey("height_scale")
         val ONE_HANDED_MODE = stringPreferencesKey("one_handed_mode")
         val TABLET_LAYOUT_MODE = stringPreferencesKey("tablet_layout_mode")
@@ -174,6 +183,14 @@ class KeyboardPreferences(private val context: Context) {
                 characterPreviewEnabled = prefs[Keys.CHAR_PREVIEW] ?: true,
                 longPressAlternatesEnabled = prefs[Keys.LONG_PRESS_ALTS] ?: true,
                 passwordNumberRowEnabled = prefs[Keys.PASSWORD_NUMBER_ROW] ?: true,
+                dedicatedNumberRowEnabled = prefs[Keys.DEDICATED_NUMBER_ROW] ?: false,
+                backspaceSwipeDeleteEnabled = prefs[Keys.BACKSPACE_SWIPE_DELETE] ?: true,
+                autoPairBracketsEnabled = prefs[Keys.AUTO_PAIR_BRACKETS] ?: false,
+                duplicateWordDetectionEnabled = prefs[Keys.DUPLICATE_WORD_DETECTION] ?: true,
+                statsKeystrokes = (prefs[Keys.STATS_KEYSTROKES] ?: 0L).coerceAtLeast(0L),
+                statsWordsTyped = (prefs[Keys.STATS_WORDS] ?: 0L).coerceAtLeast(0L),
+                statsCorrectionsApplied = (prefs[Keys.STATS_CORRECTIONS] ?: 0L).coerceAtLeast(0L),
+                statsSnippetsExpanded = (prefs[Keys.STATS_SNIPPETS] ?: 0L).coerceAtLeast(0L),
                 keyboardHeightScale = (prefs[Keys.HEIGHT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.25f),
                 oneHandedMode = oneHanded,
                 tabletLayoutMode = tabletMode,
@@ -387,6 +404,10 @@ class KeyboardPreferences(private val context: Context) {
                 "preview" -> prefs[Keys.CHAR_PREVIEW] = value
                 "long_press_alts" -> prefs[Keys.LONG_PRESS_ALTS] = value
                 "password_number_row" -> prefs[Keys.PASSWORD_NUMBER_ROW] = value
+                "dedicated_number_row" -> prefs[Keys.DEDICATED_NUMBER_ROW] = value
+                "backspace_swipe_delete" -> prefs[Keys.BACKSPACE_SWIPE_DELETE] = value
+                "auto_pair_brackets" -> prefs[Keys.AUTO_PAIR_BRACKETS] = value
+                "duplicate_word_detection" -> prefs[Keys.DUPLICATE_WORD_DETECTION] = value
                 "reduce_transparency" -> prefs[Keys.REDUCE_TRANSPARENCY] = value
                 "reduce_motion" -> {
                     prefs[Keys.REDUCE_MOTION] = value
@@ -471,6 +492,30 @@ class KeyboardPreferences(private val context: Context) {
         context.keyboardDataStore.edit { prefs ->
             prefs[Keys.RECENT_EMOJIS] = ""
             prefs[Keys.EMOJI_USAGE_COUNTS] = ""
+        }
+    }
+
+    suspend fun incrementStats(
+        keystrokes: Long = 0L,
+        words: Long = 0L,
+        corrections: Long = 0L,
+        snippets: Long = 0L
+    ) {
+        if (keystrokes == 0L && words == 0L && corrections == 0L && snippets == 0L) return
+        context.keyboardDataStore.edit { prefs ->
+            if (keystrokes > 0L) prefs[Keys.STATS_KEYSTROKES] = (prefs[Keys.STATS_KEYSTROKES] ?: 0L) + keystrokes
+            if (words > 0L) prefs[Keys.STATS_WORDS] = (prefs[Keys.STATS_WORDS] ?: 0L) + words
+            if (corrections > 0L) prefs[Keys.STATS_CORRECTIONS] = (prefs[Keys.STATS_CORRECTIONS] ?: 0L) + corrections
+            if (snippets > 0L) prefs[Keys.STATS_SNIPPETS] = (prefs[Keys.STATS_SNIPPETS] ?: 0L) + snippets
+        }
+    }
+
+    suspend fun resetStats() {
+        context.keyboardDataStore.edit { prefs ->
+            prefs[Keys.STATS_KEYSTROKES] = 0L
+            prefs[Keys.STATS_WORDS] = 0L
+            prefs[Keys.STATS_CORRECTIONS] = 0L
+            prefs[Keys.STATS_SNIPPETS] = 0L
         }
     }
 

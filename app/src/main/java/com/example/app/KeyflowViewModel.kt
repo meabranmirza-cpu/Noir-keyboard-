@@ -274,6 +274,10 @@ class KeyflowViewModel(application: Application) : AndroidViewModel(application)
         repo.clearAllClipboard()
     }
 
+    fun resetTypingStats() = viewModelScope.launch {
+        repo.resetTypingStats()
+    }
+
     fun resetPreferences() = viewModelScope.launch {
         repo.resetAllPreferences()
     }

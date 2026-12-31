@@ -73,7 +73,7 @@ fun TextEditPanel(
         modifier = Modifier
             .fillMaxWidth()
             .height(panelHeight)
-            .background(Color.Transparent)
+            .background(colors.background)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {

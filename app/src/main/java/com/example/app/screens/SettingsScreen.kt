@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Contrast
@@ -96,6 +97,7 @@ fun SettingsScreen(
     onNavigateClipboard: () -> Unit,
     onNavigatePrivacy: () -> Unit,
     onResetPreferences: () -> Unit,
+    onResetTypingStats: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -279,6 +281,38 @@ fun SettingsScreen(
                     checked = settings.passwordNumberRowEnabled,
                     tag = "toggle_password_number_row",
                     onCheckedChange = { onSetToggle("password_number_row", it) }
+                )
+                IosRowDivider()
+                IosToggleRow(
+                    title = "Dedicated Number Row",
+                    subtitle = "Always show 0–9 row above letters in English & Bangla",
+                    checked = settings.dedicatedNumberRowEnabled,
+                    tag = "toggle_dedicated_number_row",
+                    onCheckedChange = { onSetToggle("dedicated_number_row", it) }
+                )
+                IosRowDivider()
+                IosToggleRow(
+                    title = "Backspace Swipe-to-Delete",
+                    subtitle = "Swipe left across Delete to remove a whole word",
+                    checked = settings.backspaceSwipeDeleteEnabled,
+                    tag = "toggle_backspace_swipe_delete",
+                    onCheckedChange = { onSetToggle("backspace_swipe_delete", it) }
+                )
+                IosRowDivider()
+                IosToggleRow(
+                    title = "Auto-Pair Brackets & Quotes",
+                    subtitle = "Insert matching closing pair in non-sensitive fields",
+                    checked = settings.autoPairBracketsEnabled,
+                    tag = "toggle_auto_pair_brackets",
+                    onCheckedChange = { onSetToggle("auto_pair_brackets", it) }
+                )
+                IosRowDivider()
+                IosToggleRow(
+                    title = "Duplicate Word Alerts",
+                    subtitle = "Show one-tap cleanup chip for repeated adjacent words",
+                    checked = settings.duplicateWordDetectionEnabled,
+                    tag = "toggle_duplicate_word_detection",
+                    onCheckedChange = { onSetToggle("duplicate_word_detection", it) }
                 )
             }
         }
@@ -486,6 +520,56 @@ fun SettingsScreen(
                     )
                 }
             }
+            IosSectionHeader("Local Typing Stats")
+            IosGroupedCard {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        androidx.compose.material3.Icon(
+                            imageVector = Icons.Rounded.BarChart,
+                            contentDescription = "Local typing stats",
+                            tint = Color(0xFF007AFF),
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = "On-device summary (paused in password fields)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        TypingStatChip("Keystrokes", settings.statsKeystrokes.toString(), Modifier.weight(1f))
+                        TypingStatChip("Words", settings.statsWordsTyped.toString(), Modifier.weight(1f))
+                        TypingStatChip("Fixes", settings.statsCorrectionsApplied.toString(), Modifier.weight(1f))
+                        TypingStatChip("Snippets", settings.statsSnippetsExpanded.toString(), Modifier.weight(1f))
+                    }
+                }
+                IosRowDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onResetTypingStats() }
+                        .testTag("reset_typing_stats_button")
+                        .padding(horizontal = 14.dp, vertical = 13.dp)
+                ) {
+                    Text(
+                        text = "Reset Local Typing Stats",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+            IosSectionFooter("Counts stay strictly on this device and are never recorded in password, PIN, or visible-password fields.")
         }
 
         // F. Accessibility
@@ -611,6 +695,30 @@ fun SettingsScreen(
             dismissButton = {
                 TextButton(onClick = { showResetDictDialog = false }) { Text("Cancel") }
             }
+        )
+    }
+}
+
+@Composable
+private fun TypingStatChip(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.padding(end = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

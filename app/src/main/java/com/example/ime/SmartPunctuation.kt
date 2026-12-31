@@ -34,4 +34,43 @@ object SmartPunctuation {
             else -> 0 to input
         }
     }
+
+    /**
+     * Returns the matching closing token when auto-pair brackets/quotes is enabled.
+     * Callers place the cursor between the opening and closing characters.
+     */
+    fun autoPairClosing(opening: String, textBeforeCursor: String, enabled: Boolean): String? {
+        if (!enabled) return null
+        return when (opening) {
+            "(" -> ")"
+            "[" -> "]"
+            "{" -> "}"
+            "\"" -> "\""
+            "“" -> "”"
+            else -> {
+                if (opening == "'") {
+                    val prev = textBeforeCursor.lastOrNull()
+                    if (prev == null || prev.isWhitespace() || prev in listOf('(', '[', '{', '\n')) "'" else null
+                } else null
+            }
+        }
+    }
+
+    /**
+     * Detects immediately repeated adjacent words (e.g. "the the" or "ami ami") at the end
+     * of textBeforeCursor. Never mutates text silently — used to offer a one-tap cleanup chip.
+     */
+    fun detectDuplicateWord(textBeforeCursor: String, enabled: Boolean): String? {
+        if (!enabled) return null
+        val trimmed = textBeforeCursor.trimEnd()
+        if (trimmed.isEmpty()) return null
+        val parts = trimmed.split(Regex("""\s+"""))
+        if (parts.size < 2) return null
+        val last = parts.last().trim('.', ',', '!', '?', ';', ':')
+        val prev = parts[parts.size - 2].trim('.', ',', '!', '?', ';', ':')
+        if (last.length < 2 || prev.length < 2) return null
+        if (!last.equals(prev, ignoreCase = true)) return null
+        if (last.all { it.isDigit() }) return null
+        return last
+    }
 }

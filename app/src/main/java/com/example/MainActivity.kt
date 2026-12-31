@@ -51,6 +51,7 @@ import com.example.app.screens.PrivacyScreen
 import com.example.app.screens.SettingsScreen
 import com.example.app.screens.TextReplacementScreen
 import com.example.data.AppearanceMode
+import com.example.data.KeyboardThemePreset
 import com.example.ime.ui.KeyboardMotionSpec
 import com.example.ime.ui.LocalGlassMaterial
 import com.example.ime.ui.resolveGlassMaterial
@@ -239,6 +240,14 @@ private fun KeyflowCompanionApp(
                         onToggleLanguage = vm::toggleLanguage,
                         onSetOneHanded = vm::setOneHandedMode,
                         onSetTabletLayout = vm::setTabletLayoutMode,
+                        onSetToggle = vm::setToggle,
+                        onSetHeightScale = vm::setHeightScale,
+                        onSetAnimationMode = vm::setAnimationMode,
+                        onCycleThemePreset = {
+                            val presets = KeyboardThemePreset.entries
+                            val next = presets[(presets.indexOf(settings.activeThemePreset) + 1) % presets.size]
+                            vm.applyThemePreset(next)
+                        },
                         onRecordEmoji = vm::recordEmojiUsage,
                         onToggleFavoriteEmoji = vm::toggleFavoriteEmoji,
                         onClipboardPin = vm::toggleClipboardPin,
@@ -291,7 +300,8 @@ private fun KeyflowCompanionApp(
                             previousTab = AppRoute.Settings
                             currentRoute = AppRoute.Privacy
                         },
-                        onResetPreferences = vm::resetPreferences
+                        onResetPreferences = vm::resetPreferences,
+                        onResetTypingStats = vm::resetTypingStats
                     )
 
                     AppRoute.LiquidGlass -> LiquidGlassScreen(

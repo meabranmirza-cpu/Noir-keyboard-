@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Keyboard
@@ -87,12 +88,14 @@ fun KeyboardSurface(
     onAlternateSelected: (String) -> Unit,
     onSwipeTrailCompleted: (List<NormalizedPoint>) -> Unit = {},
     onSuggestionSelected: (String) -> Unit,
+    onRemoveDuplicateWord: () -> Unit = {},
     onUndoCorrection: () -> Unit,
     onEmojiSelected: (String) -> Unit,
     onToggleFavoriteEmoji: (String) -> Unit = {},
     onToggleEmoji: () -> Unit,
     onToggleClipboard: () -> Unit,
     onToggleTextEdit: () -> Unit = {},
+    onToggleQuickSettings: () -> Unit = {},
     onTextEditAction: (TextEditAction) -> Unit = {},
     onCloseOverlay: () -> Unit,
     onClipboardPaste: (ClipboardItemEntity) -> Unit,
@@ -107,6 +110,10 @@ fun KeyboardSurface(
     onToggleOneHanded: () -> Unit,
     onSetOneHanded: (OneHandedMode) -> Unit,
     onSetTabletLayout: (TabletLayoutMode) -> Unit = {},
+    onQuickToggle: (String, Boolean) -> Unit = { _, _ -> },
+    onQuickHeightScale: (Float) -> Unit = {},
+    onQuickAnimationMode: (com.example.data.AnimationMode) -> Unit = {},
+    onQuickCycleTheme: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onSwitchLanguageLongPress: () -> Unit,
     onSelectLanguage: (KeyboardLanguage) -> Unit = {},
@@ -114,6 +121,7 @@ fun KeyboardSurface(
     onSpaceDragStart: () -> Unit,
     onSpaceDragDelta: (Float) -> Unit,
     onSpaceDragEnd: () -> Unit,
+    onBackspaceSwipeDeleteWord: () -> Unit = {},
     applyNavigationBarInsets: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -156,7 +164,8 @@ fun KeyboardSurface(
     val showEmojiKey = state.settings.showEmojiKey
     val isPasswordField = state.editorContext.fieldType == InputFieldType.PASSWORD ||
         state.editorContext.fieldType == InputFieldType.VISIBLE_PASSWORD
-    val hasPasswordNumberRow = isPasswordField && state.settings.passwordNumberRowEnabled
+    val hasTopNumberRow = state.settings.dedicatedNumberRowEnabled ||
+        (isPasswordField && state.settings.passwordNumberRowEnabled)
 
     val fastPopupState = remember { FastKeyPopupState() }
     var surfaceCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -251,6 +260,7 @@ fun KeyboardSurface(
                         emptyList()
                     },
                     currentWord = state.currentWord,
+                    duplicateWord = state.duplicateWord,
                     inlineHint = state.inlineHint,
                     language = state.settings.activeLanguage,
                     layoutMode = state.layoutMode,
@@ -263,10 +273,12 @@ fun KeyboardSurface(
                     isPasswordField = state.editorContext.isPasswordOrSensitive,
                     isCursorDragActive = state.isCursorDragActive,
                     onSuggestionClick = onSuggestionSelected,
+                    onRemoveDuplicateClick = onRemoveDuplicateWord,
                     onUndoClick = onUndoCorrection,
                     onEmojiClick = onToggleEmoji,
                     onClipboardClick = onToggleClipboard,
                     onTextEditClick = onToggleTextEdit,
+                    onQuickSettingsClick = onToggleQuickSettings,
                     onVoiceClick = onVoiceClick,
                     onOneHandedClick = onToggleOneHanded,
                     onSettingsClick = onOpenSettings
@@ -357,6 +369,19 @@ fun KeyboardSurface(
                                 onClose = onCloseOverlay
                             )
 
+                            KeyboardLayoutMode.QUICK_SETTINGS -> QuickSettingsPanel(
+                                colors = colors,
+                                settings = state.settings,
+                                panelHeight = panelHeight,
+                                onSetToggle = onQuickToggle,
+                                onSetHeightScale = onQuickHeightScale,
+                                onSetAnimationMode = onQuickAnimationMode,
+                                onSetOneHanded = onSetOneHanded,
+                                onCycleTheme = onQuickCycleTheme,
+                                onOpenFullSettings = onOpenSettings,
+                                onClose = onCloseOverlay
+                            )
+
                             KeyboardLayoutMode.NUMBER_PAD -> {
                                 val padRows = remember(state.editorContext.fieldType) {
                                     EnglishLayouts.numberPadRows(
@@ -424,6 +449,7 @@ fun KeyboardSurface(
                                     characterPreviewEnabled = state.settings.characterPreviewEnabled,
                                     longPressAlternatesEnabled = state.settings.longPressAlternatesEnabled,
                                     swipeTypingEnabled = false,
+                                    backspaceSwipeDeleteEnabled = state.settings.backspaceSwipeDeleteEnabled,
                                     keyHeight = keyHeight,
                                     rowSpacing = rowSpacing,
                                     isIndentedSecondRow = false,
@@ -437,7 +463,8 @@ fun KeyboardSurface(
                                     onSelectLanguage = onSelectLanguage,
                                     onSpaceDragStart = onSpaceDragStart,
                                     onSpaceDragDelta = onSpaceDragDelta,
-                                    onSpaceDragEnd = onSpaceDragEnd
+                                    onSpaceDragEnd = onSpaceDragEnd,
+                                    onBackspaceSwipeDeleteWord = onBackspaceSwipeDeleteWord
                                 )
                             }
 
@@ -462,6 +489,7 @@ fun KeyboardSurface(
                                     characterPreviewEnabled = state.settings.characterPreviewEnabled,
                                     longPressAlternatesEnabled = state.settings.longPressAlternatesEnabled,
                                     swipeTypingEnabled = false,
+                                    backspaceSwipeDeleteEnabled = state.settings.backspaceSwipeDeleteEnabled,
                                     keyHeight = keyHeight,
                                     rowSpacing = rowSpacing,
                                     isIndentedSecondRow = false,
@@ -475,7 +503,8 @@ fun KeyboardSurface(
                                     onSelectLanguage = onSelectLanguage,
                                     onSpaceDragStart = onSpaceDragStart,
                                     onSpaceDragDelta = onSpaceDragDelta,
-                                    onSpaceDragEnd = onSpaceDragEnd
+                                    onSpaceDragEnd = onSpaceDragEnd,
+                                    onBackspaceSwipeDeleteWord = onBackspaceSwipeDeleteWord
                                 )
                             }
 
@@ -487,7 +516,9 @@ fun KeyboardSurface(
                                     state.editorContext,
                                     showEmojiKey,
                                     showGlobeKey,
-                                    hasPasswordNumberRow
+                                    hasTopNumberRow,
+                                    state.settings.dedicatedNumberRowEnabled,
+                                    state.settings.passwordNumberRowEnabled
                                 ) {
                                     if (language == KeyboardLanguage.BANGLA) {
                                         BanglaLayouts.alphaRows(
@@ -496,7 +527,8 @@ fun KeyboardSurface(
                                             state.editorContext.returnAction,
                                             showEmojiKey,
                                             showGlobeKey,
-                                            passwordNumberRowEnabled = hasPasswordNumberRow
+                                            passwordNumberRowEnabled = state.settings.passwordNumberRowEnabled,
+                                            dedicatedNumberRowEnabled = state.settings.dedicatedNumberRowEnabled
                                         )
                                     } else {
                                         EnglishLayouts.alphaRows(
@@ -505,12 +537,13 @@ fun KeyboardSurface(
                                             state.editorContext.returnAction,
                                             showEmojiKey,
                                             showGlobeKey,
-                                            passwordNumberRowEnabled = hasPasswordNumberRow
+                                            passwordNumberRowEnabled = state.settings.passwordNumberRowEnabled,
+                                            dedicatedNumberRowEnabled = state.settings.dedicatedNumberRowEnabled
                                         )
                                     }
                                 }
-                                val alphaKeyHeight = if (rows.size >= 5) keyHeight * 0.88f else keyHeight
-                                val alphaRowSpacing = if (rows.size >= 5) rowSpacing * 0.72f else rowSpacing
+                                val alphaKeyHeight = if (rows.size >= 5) keyHeight * 0.84f else keyHeight
+                                val alphaRowSpacing = if (rows.size >= 5) rowSpacing * 0.62f else rowSpacing
                                 val indentRowIdx = when {
                                     language != KeyboardLanguage.ENGLISH || isSplit -> -1
                                     rows.size >= 5 -> 2
@@ -528,6 +561,7 @@ fun KeyboardSurface(
                                     characterPreviewEnabled = state.settings.characterPreviewEnabled,
                                     longPressAlternatesEnabled = state.settings.longPressAlternatesEnabled,
                                     swipeTypingEnabled = state.settings.swipeTypingEnabled && !isPasswordField,
+                                    backspaceSwipeDeleteEnabled = state.settings.backspaceSwipeDeleteEnabled,
                                     keyHeight = alphaKeyHeight,
                                     rowSpacing = alphaRowSpacing,
                                     isIndentedSecondRow = indentRowIdx == 1,
@@ -542,7 +576,8 @@ fun KeyboardSurface(
                                     onSelectLanguage = onSelectLanguage,
                                     onSpaceDragStart = onSpaceDragStart,
                                     onSpaceDragDelta = onSpaceDragDelta,
-                                    onSpaceDragEnd = onSpaceDragEnd
+                                    onSpaceDragEnd = onSpaceDragEnd,
+                                    onBackspaceSwipeDeleteWord = onBackspaceSwipeDeleteWord
                                 )
                             }
                         }
@@ -599,6 +634,25 @@ fun KeyboardSurface(
                         }
                     } else {
                         Spacer(modifier = Modifier.size(40.dp))
+                    }
+
+                    // Subtle Quick Settings trigger (always 1-tap reachable even when suggestions are active)
+                    val isQuickOpen = state.layoutMode == KeyboardLayoutMode.QUICK_SETTINGS
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable(onClick = onToggleQuickSettings)
+                            .testTag("bottom_quick_settings_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Tune,
+                            contentDescription = "Quick settings",
+                            tint = if (isQuickOpen) colors.accent else colors.secondaryText.copy(alpha = 0.72f),
+                            modifier = Modifier.size(19.dp)
+                        )
                     }
 
                     if (state.settings.voiceTypingEnabled && !state.editorContext.isPasswordOrSensitive) {

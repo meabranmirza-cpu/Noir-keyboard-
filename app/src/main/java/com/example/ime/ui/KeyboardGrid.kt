@@ -100,6 +100,8 @@ private class ActivePointer(
     var currentEntry: KeyLayoutEntry,
     var committed: Boolean = false,
     var didRepeatBackspace: Boolean = false,
+    var didSwipeBackspace: Boolean = false,
+    var backspaceSwipeAccumPx: Float = 0f,
     var didLongPressGlobe: Boolean = false,
     var didLongPressSpace: Boolean = false,
     var didShowAlternates: Boolean = false,
@@ -130,6 +132,7 @@ fun KeyboardGrid(
     characterPreviewEnabled: Boolean,
     longPressAlternatesEnabled: Boolean,
     swipeTypingEnabled: Boolean,
+    backspaceSwipeDeleteEnabled: Boolean = true,
     keyHeight: Dp,
     rowSpacing: Dp,
     isIndentedSecondRow: Boolean,
@@ -145,7 +148,8 @@ fun KeyboardGrid(
     onSelectLanguage: (KeyboardLanguage) -> Unit = {},
     onSpaceDragStart: () -> Unit,
     onSpaceDragDelta: (Float) -> Unit,
-    onSpaceDragEnd: () -> Unit
+    onSpaceDragEnd: () -> Unit,
+    onBackspaceSwipeDeleteWord: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -162,6 +166,8 @@ fun KeyboardGrid(
     val currentOnSpaceStart by rememberUpdatedState(onSpaceDragStart)
     val currentOnSpaceDelta by rememberUpdatedState(onSpaceDragDelta)
     val currentOnSpaceEnd by rememberUpdatedState(onSpaceDragEnd)
+    val currentOnBackspaceSwipeWord by rememberUpdatedState(onBackspaceSwipeDeleteWord)
+    val currentBackspaceSwipeEnabled by rememberUpdatedState(backspaceSwipeDeleteEnabled && !isNumberPad)
     val currentSwipeEnabled by rememberUpdatedState(
         swipeTypingEnabled && language == KeyboardLanguage.ENGLISH && !isNumberPad && rows.size == 4
     )
@@ -217,13 +223,14 @@ fun KeyboardGrid(
     val alphaZoneBottomPx = with(density) { ((keyHeight * 3) + (rowSpacing * 2) + 8.dp).toPx() }
     val gridPadHPx = with(density) { 3.dp.toPx() }
     val gridPadVPx = with(density) { 4.dp.toPx() }
-    val previewWidthDp = 56.dp
-    val previewHeightDp = 54.dp
-    val previewWidthPx = with(density) { previewWidthDp.toPx() }
-    val previewHeightPx = with(density) { previewHeightDp.toPx() }
-    val previewGapPx = with(density) { 8.dp.toPx() }
-    val previewEdgeMarginPx = with(density) { 4.dp.toPx() }
-    val previewLiftPx = with(density) { 7.dp.toPx() }
+    val minPopupWidthPx = with(density) { 38.dp.toPx() }
+    val maxPopupWidthPx = with(density) { 52.dp.toPx() }
+    val minPopupHeightPx = with(density) { 40.dp.toPx() }
+    val maxPopupHeightPx = with(density) { 48.dp.toPx() }
+    val previewGapPx = with(density) { 2.dp.toPx() }
+    val previewEdgeMarginPx = with(density) { 3.dp.toPx() }
+    val previewLiftPx = with(density) { 3.5.dp.toPx() }
+    val backspaceSwipeStepPx = with(density) { 34.dp.toPx() }
 
     val currentPopupState by rememberUpdatedState(popupState)
     val currentSurfaceCoords by rememberUpdatedState(surfaceCoordsProvider)
@@ -235,21 +242,24 @@ fun KeyboardGrid(
         if (text.isEmpty()) return
         val gCoords = gridCoordinates
         val sCoords = currentSurfaceCoords()
-        val rawX = entry.bounds.center.x - (previewWidthPx / 2f)
+        // Scale popup proportionally to the pressed key so it never looks oversized or detached
+        val dynWidthPx = (entry.bounds.width * 1.18f).coerceIn(minPopupWidthPx, maxPopupWidthPx)
+        val dynHeightPx = (entry.bounds.height * 0.96f).coerceIn(minPopupHeightPx, maxPopupHeightPx)
+        val rawX = entry.bounds.center.x - (dynWidthPx / 2f)
         val clampedGridX = rawX.coerceIn(
             previewEdgeMarginPx,
-            (gridWidthPx - previewWidthPx - previewEdgeMarginPx).coerceAtLeast(previewEdgeMarginPx)
+            (gridWidthPx - dynWidthPx - previewEdgeMarginPx).coerceAtLeast(previewEdgeMarginPx)
         )
-        val rawY = entry.bounds.top - previewHeightPx - previewGapPx
+        val rawY = entry.bounds.top - dynHeightPx - previewGapPx
         val finalPos = if (gCoords != null && sCoords != null && gCoords.isAttached && sCoords.isAttached) {
             val local = sCoords.localPositionOf(gCoords, Offset(clampedGridX, rawY))
-            val maxX = (sCoords.size.width - previewWidthPx - previewEdgeMarginPx).coerceAtLeast(previewEdgeMarginPx)
+            val maxX = (sCoords.size.width - dynWidthPx - previewEdgeMarginPx).coerceAtLeast(previewEdgeMarginPx)
             Offset(
                 x = local.x.coerceIn(previewEdgeMarginPx, maxX),
-                y = local.y.coerceAtLeast(previewEdgeMarginPx)
+                y = local.y.coerceAtLeast(0f)
             )
         } else {
-            Offset(clampedGridX, rawY.coerceAtLeast(previewEdgeMarginPx))
+            Offset(clampedGridX, rawY.coerceAtLeast(0f))
         }
         previewPointerId = ptrId
         ps.show(
@@ -260,7 +270,9 @@ fun KeyboardGrid(
             xPx = finalPos.x,
             yPx = finalPos.y,
             liftDistancePx = previewLiftPx,
-            motion = currentMotion
+            motion = currentMotion,
+            popupWidthPx = dynWidthPx,
+            popupHeightPx = dynHeightPx
         )
     }
 
@@ -443,9 +455,9 @@ fun KeyboardGrid(
                                     ptr.longPressJob = when {
                                         downKey.type == KeyType.BACKSPACE -> scope.launch {
                                             delay(BACKSPACE_REPEAT_INITIAL_MS)
-                                            if (activePointers[change.id] === ptr && !ptr.committed) {
+                                            if (activePointers[change.id] === ptr && !ptr.committed && !ptr.didSwipeBackspace) {
                                                 ptr.didRepeatBackspace = true
-                                                while (activePointers[change.id] === ptr) {
+                                                while (activePointers[change.id] === ptr && !ptr.didSwipeBackspace) {
                                                     currentOnKeyPress(freshKeyOf(ptr.currentEntry))
                                                     delay(BACKSPACE_REPEAT_INTERVAL_MS)
                                                 }
@@ -535,7 +547,7 @@ fun KeyboardGrid(
                                             currentOnKeyPress(fresh.copy(output = fresh.output.uppercase()))
                                         }
 
-                                        ptr.didRepeatBackspace || ptr.didLongPressGlobe || ptr.committed -> Unit
+                                        ptr.didRepeatBackspace || ptr.didSwipeBackspace || ptr.didLongPressGlobe || ptr.committed -> Unit
 
                                         else -> {
                                             currentOnKeyPress(freshKeyOf(ptr.currentEntry))
@@ -601,6 +613,25 @@ fun KeyboardGrid(
                                             if (ptr.didDragSpace) {
                                                 change.consume()
                                                 currentOnSpaceDelta(dx)
+                                            }
+                                        }
+
+                                        // Mode B2: Backspace swipe-left whole-word delete
+                                        initialKey.type == KeyType.BACKSPACE && currentBackspaceSwipeEnabled -> {
+                                            val dx = change.positionChange().x
+                                            if (dx < 0f || ptr.didSwipeBackspace) {
+                                                ptr.backspaceSwipeAccumPx += -dx
+                                                if (!ptr.didSwipeBackspace && ptr.backspaceSwipeAccumPx >= backspaceSwipeStepPx * 0.72f) {
+                                                    ptr.longPressJob?.cancel()
+                                                    ptr.didSwipeBackspace = true
+                                                    ptr.backspaceSwipeAccumPx = 0f
+                                                    currentOnBackspaceSwipeWord()
+                                                    change.consume()
+                                                } else if (ptr.didSwipeBackspace && ptr.backspaceSwipeAccumPx >= backspaceSwipeStepPx) {
+                                                    ptr.backspaceSwipeAccumPx -= backspaceSwipeStepPx
+                                                    currentOnBackspaceSwipeWord()
+                                                    change.consume()
+                                                }
                                             }
                                         }
 
@@ -1147,7 +1178,7 @@ private fun IosKeyVisual(
                             else -> 22.sp
                         },
                         fontWeight = if (language == KeyboardLanguage.BANGLA) FontWeight.SemiBold else FontWeight.Bold,
-                        modifier = Modifier.offset(y = if (isLower) (-1).dp else 0.dp)
+                        modifier = Modifier.offset(y = if (isLower) (-0.5).dp else 0.dp)
                     )
                 }
             }

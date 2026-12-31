@@ -167,6 +167,15 @@ class KeyflowRepository private constructor(context: Context) {
         dao.clearPersonalPatterns()
     }
 
+    suspend fun incrementTypingStats(
+        keystrokes: Long = 0L,
+        words: Long = 0L,
+        corrections: Long = 0L,
+        snippets: Long = 0L
+    ) = prefs.incrementStats(keystrokes, words, corrections, snippets)
+
+    suspend fun resetTypingStats() = prefs.resetStats()
+
     suspend fun resetAllPreferences() {
         prefs.resetAll()
     }

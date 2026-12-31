@@ -90,10 +90,12 @@ object BanglaLayouts {
         returnAction: ReturnAction,
         showEmojiKey: Boolean,
         showGlobeKey: Boolean = false,
-        passwordNumberRowEnabled: Boolean = true
+        passwordNumberRowEnabled: Boolean = true,
+        dedicatedNumberRowEnabled: Boolean = false
     ): List<List<KeySpec>> {
         val isPassword = fieldType == InputFieldType.PASSWORD || fieldType == InputFieldType.VISIBLE_PASSWORD
-        val pwdRow = if (isPassword && passwordNumberRowEnabled) {
+        val showTopNumbers = dedicatedNumberRowEnabled || (isPassword && passwordNumberRowEnabled)
+        val pwdRow = if (showTopNumbers) {
             listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0").map { d ->
                 KeySpec(id = "pwd_num_$d", label = d, output = d)
             }

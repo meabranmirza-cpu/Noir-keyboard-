@@ -78,6 +78,9 @@ class PreviewEditorController(
     var inlineHint by mutableStateOf<String?>(null)
         private set
 
+    var duplicateWord by mutableStateOf<String?>(null)
+        private set
+
     private var pendingAutoCorrection: String? = null
     private var lastShiftTapTime = 0L
     private var lastSpaceTapTime = 0L
@@ -183,6 +186,7 @@ class PreviewEditorController(
             inlineHint = inlineHint,
             pendingAutoCorrection = pendingAutoCorrection,
             undoCorrection = undoCorrection,
+            duplicateWord = duplicateWord,
             currentWord = currentWordBeforeCursor(),
             clipboardItems = clipboardItems,
             personalPatterns = personalPatterns,
@@ -341,14 +345,14 @@ class PreviewEditorController(
             }
             TextEditAction.SELECT_ALL -> textValue = textValue.copy(selection = TextRange(0, t.length))
             TextEditAction.COPY -> {
-                if (end > start && fieldType != InputFieldType.PASSWORD) {
+                if (end > start && !isSensitiveField()) {
                     val copied = t.substring(start, end)
                     localClipboardBuffer = copied
                     onWriteClipboard(copied)
                 }
             }
             TextEditAction.CUT -> {
-                if (end > start && fieldType != InputFieldType.PASSWORD) {
+                if (end > start && !isSensitiveField()) {
                     val cut = t.substring(start, end)
                     localClipboardBuffer = cut
                     onWriteClipboard(cut)
@@ -356,7 +360,7 @@ class PreviewEditorController(
                 }
             }
             TextEditAction.PASTE -> {
-                if (fieldType != InputFieldType.PASSWORD) {
+                if (!isSensitiveField()) {
                     val pasteText = systemClipboardText?.takeIf { it.isNotEmpty() } ?: localClipboardBuffer
                     if (pasteText.isNotEmpty()) insertAtCursor(pasteText)
                 }
@@ -390,6 +394,44 @@ class PreviewEditorController(
         layoutMode = if (layoutMode == KeyboardLayoutMode.TEXT_EDIT) KeyboardLayoutMode.ALPHA else KeyboardLayoutMode.TEXT_EDIT
         isSelectingText = false
         showLanguageMenu = false
+    }
+
+    fun toggleQuickSettings() {
+        layoutMode = if (layoutMode == KeyboardLayoutMode.QUICK_SETTINGS) KeyboardLayoutMode.ALPHA else KeyboardLayoutMode.QUICK_SETTINGS
+        showLanguageMenu = false
+    }
+
+    fun onRemoveDuplicateWord() {
+        val dup = duplicateWord ?: return
+        val before = textBeforeCursor()
+        val trailingSpaces = before.takeLastWhile { it.isWhitespace() }.length
+        val trimmed = before.dropLast(trailingSpaces)
+        if (!trimmed.endsWith(dup, ignoreCase = true)) {
+            duplicateWord = null
+            return
+        }
+        val beforeDup = trimmed.dropLast(dup.length)
+        val spacesBetween = beforeDup.takeLastWhile { it.isWhitespace() }.length
+        val deleteLen = dup.length + spacesBetween + trailingSpaces
+        if (deleteLen > 0) {
+            replaceBeforeCursor(deleteLen, if (trailingSpaces > 0) " " else "")
+        }
+        duplicateWord = null
+        refreshSuggestions()
+    }
+
+    fun onBackspaceSwipeDeleteWord() {
+        if (!currentSettings.backspaceSwipeDeleteEnabled) return
+        val before = textBeforeCursor()
+        if (before.isEmpty()) return
+        val trailingSpaces = before.takeLastWhile { it.isWhitespace() }.length
+        val core = before.dropLast(trailingSpaces)
+        val wordLen = core.takeLastWhile { it.isLetterOrDigit() || it == '\'' || it in '\u0980'..'\u09FF' }.length
+        val delLen = if (wordLen > 0) trailingSpaces + wordLen else trailingSpaces.coerceAtLeast(1)
+        replaceBeforeCursor(delLen, "")
+        undoCorrection = null
+        duplicateWord = null
+        refreshSuggestions()
     }
 
     fun closeOverlay() {
@@ -456,13 +498,13 @@ class PreviewEditorController(
 
     private fun handleStandardChar(output: String) {
         val before = textBeforeCursor()
+        val allowSmartText = !isSensitiveField() &&
+            fieldType != InputFieldType.EMAIL &&
+            fieldType != InputFieldType.URL
         val (trimCount, smartOut) = SmartPunctuation.transform(
             input = output,
             textBeforeCursor = before,
-            enabled = currentSettings.smartPunctuationEnabled &&
-                fieldType != InputFieldType.PASSWORD &&
-                fieldType != InputFieldType.EMAIL &&
-                fieldType != InputFieldType.URL
+            enabled = currentSettings.smartPunctuationEnabled && allowSmartText
         )
         val isBoundary = smartOut in listOf(".", ",", "!", "?", ";", ":")
         if (isBoundary) {
@@ -474,7 +516,19 @@ class PreviewEditorController(
             if (shiftState == ShiftState.SHIFTED) shiftState = ShiftState.OFF
             if (smartOut in listOf(".", "!", "?")) updateAutoCap()
         } else {
-            replaceBeforeCursor(trimCount, smartOut)
+            val closingPair = SmartPunctuation.autoPairClosing(
+                opening = output,
+                textBeforeCursor = before,
+                enabled = currentSettings.autoPairBracketsEnabled && allowSmartText
+            )
+            if (closingPair != null && trimCount == 0 && output in listOf("(", "[", "{", "\"")) {
+                val pairOpen = if (currentSettings.smartPunctuationEnabled && output == "\"") "“" else output
+                val pairClose = if (pairOpen == "“") "”" else closingPair
+                insertAtCursor("$pairOpen$pairClose")
+                moveCursorGrapheme(-1)
+            } else {
+                replaceBeforeCursor(trimCount, smartOut)
+            }
             if (shiftState == ShiftState.SHIFTED) shiftState = ShiftState.OFF
             undoCorrection = null
         }
@@ -496,7 +550,7 @@ class PreviewEditorController(
         lastSwipedLength = 0
 
         val canDoubleSpace = currentSettings.doubleSpacePeriodEnabled &&
-            fieldType != InputFieldType.PASSWORD &&
+            !isSensitiveField() &&
             fieldType != InputFieldType.EMAIL &&
             fieldType != InputFieldType.URL &&
             (now - lastSpaceTapTime) < 420L &&
@@ -526,7 +580,7 @@ class PreviewEditorController(
             return
         }
         val expanded = predictionEngine.checkReplacement(current, replacements)
-        if (expanded != null && fieldType != InputFieldType.PASSWORD) {
+        if (expanded != null && !isSensitiveField()) {
             replaceBeforeCursor(current.length, "$expanded$suffix")
             undoCorrection = UndoCorrection(current, expanded)
             return
@@ -633,7 +687,7 @@ class PreviewEditorController(
             shiftState = ShiftState.OFF
             return
         }
-        if (fieldType == InputFieldType.PASSWORD || fieldType == InputFieldType.EMAIL || fieldType == InputFieldType.URL) {
+        if (isSensitiveField() || fieldType == InputFieldType.EMAIL || fieldType == InputFieldType.URL) {
             shiftState = ShiftState.OFF
             return
         }
@@ -649,9 +703,14 @@ class PreviewEditorController(
         if (!currentSettings.predictiveTextEnabled || !allowsSug) {
             suggestions = emptyList()
             pendingAutoCorrection = null
+            duplicateWord = null
             inlineHint = null
             return
         }
+        val before = textBeforeCursor()
+        duplicateWord = if (!isSensitiveField() && currentSettings.duplicateWordDetectionEnabled) {
+            SmartPunctuation.detectDuplicateWord(before, enabled = true)
+        } else null
         val curr = currentWordBeforeCursor()
         val prev = previousWordBeforeCursor(curr)
         val prevTwo = previousTwoWordsBeforeCursor(curr)

@@ -168,16 +168,16 @@ data class KeyboardMotionSpec(
 
     fun <T> popupSpring(): FiniteAnimationSpec<T> = when (effectiveMode) {
         AnimationMode.REDUCE_MOTION -> snap()
-        AnimationMode.LIGHTWEIGHT -> tween(durationMillis = popupDurationMs, easing = iosEaseOut)
-        AnimationMode.BALANCED -> spring(dampingRatio = 0.82f, stiffness = 1280f)
-        AnimationMode.ANIMATION_BOOST -> spring(dampingRatio = 0.62f, stiffness = 1120f)
+        AnimationMode.LIGHTWEIGHT -> tween(durationMillis = 36, easing = iosEaseOut)
+        AnimationMode.BALANCED -> spring(dampingRatio = 0.96f, stiffness = 1480f)
+        AnimationMode.ANIMATION_BOOST -> spring(dampingRatio = 0.92f, stiffness = 1420f)
     }
 
     fun <T> popupDismissTween(): FiniteAnimationSpec<T> = when (effectiveMode) {
         AnimationMode.REDUCE_MOTION -> snap()
-        AnimationMode.LIGHTWEIGHT -> tween(durationMillis = 36, easing = iosEaseOut)
-        AnimationMode.BALANCED -> tween(durationMillis = 60, easing = iosEaseOut)
-        AnimationMode.ANIMATION_BOOST -> tween(durationMillis = 82, easing = iosEaseOut)
+        AnimationMode.LIGHTWEIGHT -> tween(durationMillis = 28, easing = iosEaseOut)
+        AnimationMode.BALANCED -> tween(durationMillis = 44, easing = iosEaseOut)
+        AnimationMode.ANIMATION_BOOST -> tween(durationMillis = 56, easing = iosEaseOut)
     }
 
     fun <T> panelSpring(): FiniteAnimationSpec<T> = when (effectiveMode) {

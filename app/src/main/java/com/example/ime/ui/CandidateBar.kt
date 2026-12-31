@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Smartphone
@@ -41,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -64,6 +66,7 @@ fun CandidateBar(
     motion: KeyboardMotionSpec,
     suggestions: List<String>,
     currentWord: String = "",
+    duplicateWord: String? = null,
     inlineHint: String?,
     language: KeyboardLanguage,
     layoutMode: KeyboardLayoutMode,
@@ -76,10 +79,12 @@ fun CandidateBar(
     isPasswordField: Boolean,
     isCursorDragActive: Boolean,
     onSuggestionClick: (String) -> Unit,
+    onRemoveDuplicateClick: () -> Unit = {},
     onUndoClick: () -> Unit,
     onEmojiClick: () -> Unit,
     onClipboardClick: () -> Unit,
     onTextEditClick: () -> Unit,
+    onQuickSettingsClick: () -> Unit = {},
     onVoiceClick: () -> Unit,
     onOneHandedClick: () -> Unit,
     onSettingsClick: () -> Unit
@@ -90,6 +95,7 @@ fun CandidateBar(
         modifier = Modifier
             .fillMaxWidth()
             .height(44.dp)
+            .clipToBounds()
             .background(colors.candidateBarBg),
         contentAlignment = Alignment.Center
     ) {
@@ -208,6 +214,43 @@ fun CandidateBar(
                             contentDescription = null,
                             tint = colors.secondaryText,
                             modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            duplicateWord != null && layoutMode == KeyboardLayoutMode.ALPHA -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.chipBg)
+                            .clickable(onClick = onRemoveDuplicateClick)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .testTag("remove_duplicate_word_chip")
+                    ) {
+                        Text(
+                            text = "Repeated “$duplicateWord”  ·  ",
+                            color = colors.secondaryText,
+                            fontFamily = barFont,
+                            fontSize = 12.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Remove duplicate",
+                            color = colors.accent,
+                            fontFamily = InterFontFamily,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
                         )
                     }
                 }
@@ -341,6 +384,14 @@ fun CandidateBar(
                                 contentDescription = null,
                                 tint = colors.secondaryText,
                                 modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        ToolbarIconButton("Quick settings", onQuickSettingsClick) {
+                            Icon(
+                                imageVector = Icons.Outlined.Tune,
+                                contentDescription = null,
+                                tint = if (layoutMode == KeyboardLayoutMode.QUICK_SETTINGS) colors.accent else colors.secondaryText,
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                         ToolbarIconButton("Settings", onSettingsClick) {

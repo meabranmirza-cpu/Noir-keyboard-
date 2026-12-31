@@ -42,9 +42,9 @@ data class IosKeyboardColors(
  */
 fun resolveKeyboardColors(glass: GlassMaterialSpec): IosKeyboardColors {
     val isClassic = glass.effectiveStyle == GlassStyle.CLASSIC || glass.highContrast
-    val keyAlpha = if (isClassic) 1.0f else glass.surfaceAlpha.coerceIn(0.66f, 0.96f)
-    val specialAlpha = if (isClassic) 1.0f else (glass.surfaceAlpha - 0.08f).coerceIn(0.58f, 0.92f)
-    val bgAlpha = if (isClassic) 1.0f else glass.backgroundAlpha.coerceIn(0.62f, 0.96f)
+    val keyAlpha = if (isClassic) 1.0f else glass.surfaceAlpha.coerceIn(0.88f, 1.0f)
+    val specialAlpha = if (isClassic) 1.0f else (glass.surfaceAlpha - 0.04f).coerceIn(0.84f, 0.98f)
+    val bgAlpha = if (isClassic) 1.0f else glass.backgroundAlpha.coerceIn(0.96f, 1.0f)
     val accent = glass.accentColor
 
     return when (glass.preset) {
@@ -134,7 +134,7 @@ fun resolveKeyboardColors(glass: GlassMaterialSpec): IosKeyboardColors {
         KeyboardThemePreset.SOFT_NEUTRAL -> IosKeyboardColors(
             isDark = false,
             background = Color(0xFFE4DDD4).copy(alpha = bgAlpha),
-            candidateBarBg = Color(0xFFE9E3DA).copy(alpha = bgAlpha),
+            candidateBarBg = Color(0xFFE9E3DA).copy(alpha = bgAlpha.coerceAtLeast(0.98f)),
             candidateDivider = Color(0xFFC5BCB0),
             keyBg = Color(0xFFFCF9F5).copy(alpha = keyAlpha),
             keyPressedBg = Color(0xFFEDE6DC),
@@ -178,7 +178,7 @@ fun resolveKeyboardColors(glass: GlassMaterialSpec): IosKeyboardColors {
             IosKeyboardColors(
                 isDark = true,
                 background = if (isClassic) baseBg else baseBg.copy(alpha = bgAlpha),
-                candidateBarBg = if (isClassic) baseBarBg else baseBarBg.copy(alpha = (bgAlpha - 0.04f).coerceAtLeast(0.60f)),
+                candidateBarBg = if (isClassic) baseBarBg else baseBarBg.copy(alpha = bgAlpha.coerceAtLeast(0.98f)),
                 candidateDivider = if (glass.highContrast) Color(0xFF72727A) else Color(0xFF3E3F48),
                 keyBg = when {
                     glass.highContrast -> Color(0xFF56565C)
@@ -208,8 +208,8 @@ fun resolveKeyboardColors(glass: GlassMaterialSpec): IosKeyboardColors {
                 popupHighlightText = Color(0xFFFFFFFF),
                 accent = accent,
                 secondaryText = if (glass.highContrast) Color(0xFFD6D6DC) else Color(0xFFB0B1B9),
-                panelSurface = if (isClassic) Color(0xFF28282C) else Color(0xFF292B34).copy(alpha = 0.90f),
-                chipBg = if (isClassic) Color(0xFF3A3A3E) else Color(0xFF3D3F4A).copy(alpha = 0.92f)
+                panelSurface = if (isClassic) Color(0xFF28282C) else Color(0xFF262831).copy(alpha = 0.98f),
+                chipBg = if (isClassic) Color(0xFF3A3A3E) else Color(0xFF3B3D48).copy(alpha = 0.98f)
             )
         } else {
             val isMinimalPearl = glass.preset == KeyboardThemePreset.LIQUID_GLASS && !isClassic
@@ -234,7 +234,7 @@ fun resolveKeyboardColors(glass: GlassMaterialSpec): IosKeyboardColors {
             IosKeyboardColors(
                 isDark = false,
                 background = if (isClassic) baseBg else baseBg.copy(alpha = bgAlpha),
-                candidateBarBg = if (isClassic) baseBarBg else if (isMinimalPearl) Color.Transparent else baseBarBg.copy(alpha = (bgAlpha - 0.03f).coerceAtLeast(0.62f)),
+                candidateBarBg = if (isClassic) baseBarBg else if (isMinimalPearl) Color(0xFFC9CDD3) else baseBarBg.copy(alpha = bgAlpha.coerceAtLeast(0.98f)),
                 candidateDivider = when {
                     glass.highContrast -> Color(0xFF727680)
                     isMinimalPearl -> Color(0xFF9EA3AC)
@@ -264,8 +264,8 @@ fun resolveKeyboardColors(glass: GlassMaterialSpec): IosKeyboardColors {
                 popupHighlightText = Color(0xFFFFFFFF),
                 accent = accent,
                 secondaryText = if (glass.highContrast) Color(0xFF1F2329) else Color(0xFF3E424A),
-                panelSurface = if (isClassic) Color(0xFFE3E5EA) else if (isMinimalPearl) Color(0xFFD9DCE2).copy(alpha = 0.96f) else Color(0xFFEAEEF6).copy(alpha = 0.90f),
-                chipBg = if (isMinimalPearl) Color(0xFFF7F7F6) else Color(0xFFFFFFFF).copy(alpha = if (isClassic) 1f else 0.92f)
+                panelSurface = if (isClassic) Color(0xFFE3E5EA) else if (isMinimalPearl) Color(0xFFDDDFE5) else Color(0xFFEAEEF6).copy(alpha = 0.98f),
+                chipBg = if (isMinimalPearl) Color(0xFFF7F7F6) else Color(0xFFFFFFFF).copy(alpha = if (isClassic) 1f else 0.98f)
             )
         }
     }
@@ -280,6 +280,7 @@ fun rememberAnimatedKeyboardColors(
     target: IosKeyboardColors,
     motion: KeyboardMotionSpec
 ): IosKeyboardColors {
+    if (!motion.isActive) return target
     val spec = motion.themeTween<Color>()
     val bg by animateColorAsState(target.background, spec, label = "theme_bg")
     val barBg by animateColorAsState(target.candidateBarBg, spec, label = "theme_bar")

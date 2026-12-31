@@ -86,6 +86,7 @@ enum class KeyboardLayoutMode {
     EMOJI,
     CLIPBOARD,
     TEXT_EDIT,
+    QUICK_SETTINGS,
     NUMBER_PAD
 }
 
@@ -194,6 +195,15 @@ data class KeyboardSettings(
     val characterPreviewEnabled: Boolean = true,
     val longPressAlternatesEnabled: Boolean = true,
     val passwordNumberRowEnabled: Boolean = true,
+    val dedicatedNumberRowEnabled: Boolean = false,
+    val backspaceSwipeDeleteEnabled: Boolean = true,
+    val autoPairBracketsEnabled: Boolean = false,
+    val duplicateWordDetectionEnabled: Boolean = true,
+    // Privacy-safe local typing statistics (never recorded in password/sensitive fields)
+    val statsKeystrokes: Long = 0L,
+    val statsWordsTyped: Long = 0L,
+    val statsCorrectionsApplied: Long = 0L,
+    val statsSnippetsExpanded: Long = 0L,
     // Layout
     val keyboardHeightScale: Float = 1.0f, // 0.85f .. 1.25f
     val oneHandedMode: OneHandedMode = OneHandedMode.OFF,

@@ -72,6 +72,7 @@ import com.example.app.components.IosGroupedCard
 import com.example.app.components.IosNavigationRow
 import com.example.app.components.IosRowDivider
 import com.example.app.components.IosSectionHeader
+import com.example.data.AnimationMode
 import com.example.data.ClipboardItemEntity
 import com.example.data.InputFieldType
 import com.example.data.KeyboardLanguage
@@ -105,6 +106,10 @@ fun HomeScreen(
     onToggleLanguage: (KeyboardLanguage) -> Unit,
     onSetOneHanded: (OneHandedMode) -> Unit,
     onSetTabletLayout: (TabletLayoutMode) -> Unit,
+    onSetToggle: (String, Boolean) -> Unit = { _, _ -> },
+    onSetHeightScale: (Float) -> Unit = {},
+    onSetAnimationMode: (AnimationMode) -> Unit = {},
+    onCycleThemePreset: () -> Unit = {},
     onRecordEmoji: (String) -> Unit = {},
     onToggleFavoriteEmoji: (String) -> Unit = {},
     onClipboardPin: (ClipboardItemEntity) -> Unit = {},
@@ -364,6 +369,7 @@ fun HomeScreen(
                             onAlternateSelected = previewController::onAlternateSelected,
                             onSwipeTrailCompleted = previewController::onSwipeTrailCompleted,
                             onSuggestionSelected = previewController::onSuggestionSelected,
+                            onRemoveDuplicateWord = previewController::onRemoveDuplicateWord,
                             onUndoCorrection = previewController::onUndoAutoCorrection,
                             onEmojiSelected = { emoji ->
                                 previewController.onEmojiSelected(emoji)
@@ -373,6 +379,7 @@ fun HomeScreen(
                             onToggleEmoji = previewController::toggleEmoji,
                             onToggleClipboard = previewController::toggleClipboard,
                             onToggleTextEdit = previewController::toggleTextEdit,
+                            onToggleQuickSettings = previewController::toggleQuickSettings,
                             onTextEditAction = { action ->
                                 previewController.onTextEditAction(
                                     action = action,
@@ -392,6 +399,7 @@ fun HomeScreen(
                                 val text = clipboardManager.getText()?.text.orEmpty()
                                 if (text.isNotBlank() &&
                                     previewController.fieldType != InputFieldType.PASSWORD &&
+                                    previewController.fieldType != InputFieldType.VISIBLE_PASSWORD &&
                                     previewController.fieldType != InputFieldType.PIN
                                 ) {
                                     onImportClipboardText(text)
@@ -409,6 +417,10 @@ fun HomeScreen(
                             },
                             onSetOneHanded = onSetOneHanded,
                             onSetTabletLayout = onSetTabletLayout,
+                            onQuickToggle = onSetToggle,
+                            onQuickHeightScale = onSetHeightScale,
+                            onQuickAnimationMode = onSetAnimationMode,
+                            onQuickCycleTheme = onCycleThemePreset,
                             onOpenSettings = onOpenSettingsTab,
                             onSwitchLanguageLongPress = { previewController.setLanguageMenuVisible(true) },
                             onSelectLanguage = previewController::selectLanguage,
@@ -416,6 +428,7 @@ fun HomeScreen(
                             onSpaceDragStart = previewController::onSpaceDragStart,
                             onSpaceDragDelta = previewController::onSpaceDragDelta,
                             onSpaceDragEnd = previewController::onSpaceDragEnd,
+                            onBackspaceSwipeDeleteWord = previewController::onBackspaceSwipeDeleteWord,
                             applyNavigationBarInsets = false,
                             modifier = Modifier.clip(RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp))
                         )

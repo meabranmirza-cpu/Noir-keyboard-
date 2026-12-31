@@ -736,4 +736,143 @@ class KeyflowEngineUnitTest {
         assertTrue(balanced.layoutSwitchDurationMs > light.layoutSwitchDurationMs)
         assertEquals(0, off.layoutSwitchDurationMs)
     }
+
+    @Test
+    fun allThemePresetsEnforceOpaqueAntiGhostingFloorsEvenAtMaxTransparency() {
+        com.example.data.KeyboardThemePreset.entries.forEach { preset ->
+            val settings = com.example.data.KeyboardSettings(
+                activeThemePreset = preset,
+                glassStyle = preset.recommendedGlass,
+                glassTransparency = 1.0f,
+                backgroundOpacity = 0.2f,
+                keySurfaceOpacity = 0.2f
+            )
+            listOf(false, true).forEach { isDark ->
+                val glass = com.example.ime.ui.resolveGlassMaterial(settings, isDark)
+                val colors = com.example.ime.ui.resolveKeyboardColors(glass)
+                assertTrue(
+                    "Preset $preset (dark=$isDark) backgroundAlpha=${glass.backgroundAlpha} must prevent ghosting",
+                    glass.backgroundAlpha >= 0.96f
+                )
+                assertTrue(
+                    "Preset $preset (dark=$isDark) candidateBarBg.alpha=${colors.candidateBarBg.alpha} must prevent ghosting",
+                    colors.candidateBarBg.alpha >= 0.98f
+                )
+                assertTrue(
+                    "Preset $preset (dark=$isDark) panelSurface.alpha=${colors.panelSurface.alpha} must prevent ghosting",
+                    colors.panelSurface.alpha >= 0.98f
+                )
+                assertTrue(
+                    "Preset $preset (dark=$isDark) surfaceAlpha=${glass.surfaceAlpha} must stay crisp",
+                    glass.surfaceAlpha >= 0.86f
+                )
+            }
+        }
+    }
+
+    @Test
+    fun fastKeyPopupShowsFrameZeroProportionalAndClearsImmediately() = kotlinx.coroutines.runBlocking {
+        val popup = com.example.ime.ui.FastKeyPopupState()
+        val motion = com.example.ime.ui.KeyboardMotionSpec.from(com.example.data.KeyboardSettings())
+        popup.show(
+            scope = this,
+            id = "en_q",
+            text = "Q",
+            bangla = false,
+            xPx = 42f,
+            yPx = 12f,
+            liftDistancePx = 14f,
+            motion = motion,
+            popupWidthPx = 110f,
+            popupHeightPx = 118f
+        )
+        assertTrue(popup.isVisible)
+        assertEquals(1f, popup.instantAlpha, 0.001f)
+        assertEquals(110f, popup.widthPx, 0.001f)
+        assertEquals(118f, popup.heightPx, 0.001f)
+        assertEquals("Q", popup.label)
+
+        popup.hideImmediately()
+        assertTrue(!popup.isVisible)
+        assertEquals(0f, popup.instantAlpha, 0.001f)
+    }
+
+    @Test
+    fun smartPunctuationAutoPairsAndDetectsDuplicateWords() {
+        assertEquals(")", com.example.ime.SmartPunctuation.autoPairClosing("(", "", enabled = true))
+        assertEquals("]", com.example.ime.SmartPunctuation.autoPairClosing("[", "a", enabled = true))
+        assertEquals("}", com.example.ime.SmartPunctuation.autoPairClosing("{", " ", enabled = true))
+        assertEquals("\"", com.example.ime.SmartPunctuation.autoPairClosing("\"", " ", enabled = true))
+        assertEquals("'", com.example.ime.SmartPunctuation.autoPairClosing("'", " ", enabled = true))
+        assertEquals(null, com.example.ime.SmartPunctuation.autoPairClosing("'", "don", enabled = true))
+        assertEquals(null, com.example.ime.SmartPunctuation.autoPairClosing("(", "", enabled = false))
+
+        assertEquals("the", com.example.ime.SmartPunctuation.detectDuplicateWord("I saw the the ", enabled = true))
+        assertEquals("ami", com.example.ime.SmartPunctuation.detectDuplicateWord("ami ami", enabled = true))
+        assertEquals(null, com.example.ime.SmartPunctuation.detectDuplicateWord("I saw the cat", enabled = true))
+        assertEquals(null, com.example.ime.SmartPunctuation.detectDuplicateWord("2026 2026", enabled = true))
+        assertEquals(null, com.example.ime.SmartPunctuation.detectDuplicateWord("the the ", enabled = false))
+    }
+
+    @Test
+    fun dedicatedNumberRowAddsTopNumbersInNormalTextForEnglishAndBangla() {
+        val enNormal = EnglishLayouts.alphaRows(ShiftState.OFF, InputFieldType.TEXT, ReturnAction.RETURN, showEmojiKey = true, dedicatedNumberRowEnabled = false)
+        assertEquals(4, enNormal.size)
+        val enWithNumbers = EnglishLayouts.alphaRows(ShiftState.OFF, InputFieldType.TEXT, ReturnAction.RETURN, showEmojiKey = true, dedicatedNumberRowEnabled = true)
+        assertEquals(5, enWithNumbers.size)
+        assertEquals(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"), enWithNumbers[0].map { it.output })
+
+        val bnWithNumbers = BanglaLayouts.alphaRows(BanglaLayer.PRIMARY, InputFieldType.TEXT, ReturnAction.RETURN, showEmojiKey = true, dedicatedNumberRowEnabled = true)
+        assertEquals(5, bnWithNumbers.size)
+        assertEquals(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"), bnWithNumbers[0].map { it.output })
+    }
+
+    @Test
+    fun previewControllerGuardsSensitiveFieldsSupportsAutoPairDuplicatesAndSwipeDelete() {
+        val preview = com.example.ime.PreviewEditorController()
+        val settings = com.example.data.KeyboardSettings(
+            autoPairBracketsEnabled = true,
+            duplicateWordDetectionEnabled = true,
+            backspaceSwipeDeleteEnabled = true,
+            autoCorrectionEnabled = false,
+            smartPunctuationEnabled = false
+        )
+        preview.syncConfig(settings)
+
+        // Auto-pair bracket in normal TEXT field
+        preview.onKeyPress(com.example.ime.KeySpec("lparen", "(", "(", com.example.ime.KeyType.CHAR))
+        assertEquals("()", preview.textValue.text)
+        assertEquals(1, preview.textValue.selection.start)
+
+        // Duplicate word detection & one-tap cleanup
+        preview.clearText()
+        "hello hello ".forEach { ch ->
+            preview.onKeyPress(com.example.ime.KeySpec("k_$ch", ch.toString(), ch.toString(), com.example.ime.KeyType.CHAR))
+        }
+        assertEquals("hello", preview.duplicateWord)
+        preview.onRemoveDuplicateWord()
+        assertEquals("hello ", preview.textValue.text)
+        assertEquals(null, preview.duplicateWord)
+
+        // Backspace swipe-left whole-word delete
+        preview.onBackspaceSwipeDeleteWord()
+        assertEquals("", preview.textValue.text)
+
+        // PIN and VISIBLE_PASSWORD must disable auto-pair, duplicate detection, and copy/cut/paste
+        listOf(InputFieldType.PIN, InputFieldType.VISIBLE_PASSWORD, InputFieldType.PASSWORD).forEach { sensitive ->
+            preview.clearText()
+            preview.setEditorFieldType(sensitive)
+            preview.onKeyPress(com.example.ime.KeySpec("lparen", "(", "(", com.example.ime.KeyType.CHAR))
+            assertEquals("Expected no auto-pair in $sensitive", "(", preview.textValue.text)
+            assertEquals("Expected no duplicate alert in $sensitive", null, preview.duplicateWord)
+            var wroteClip = false
+            preview.onTextEditAction(com.example.ime.ui.TextEditAction.SELECT_ALL)
+            preview.onTextEditAction(
+                com.example.ime.ui.TextEditAction.COPY,
+                systemClipboardText = "secret",
+                onWriteClipboard = { wroteClip = true }
+            )
+            assertTrue("Expected COPY blocked in $sensitive", !wroteClip)
+        }
+    }
 }

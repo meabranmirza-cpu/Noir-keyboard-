@@ -89,22 +89,24 @@ fun resolveGlassMaterial(
     val surfaceAlpha = when {
         effectiveStyle == GlassStyle.CLASSIC || settings.highContrast -> 1.0f
         preset == KeyboardThemePreset.CRYSTAL_GLASS ->
-            (baseKeyOpacity - baseTransparency * 0.16f).coerceIn(0.64f, 0.90f)
+            (baseKeyOpacity.coerceAtLeast(0.88f) - baseTransparency * 0.06f).coerceIn(0.86f, 0.96f)
         preset == KeyboardThemePreset.FROSTED_GLASS ->
-            (baseKeyOpacity - baseTransparency * 0.06f).coerceIn(0.80f, 0.95f)
+            (baseKeyOpacity.coerceAtLeast(0.92f) - baseTransparency * 0.03f).coerceIn(0.90f, 0.98f)
         preset == KeyboardThemePreset.SOFT_TRANSLUCENT ->
-            (baseKeyOpacity - baseTransparency * 0.12f).coerceIn(0.70f, 0.90f)
+            (baseKeyOpacity.coerceAtLeast(0.88f) - baseTransparency * 0.05f).coerceIn(0.86f, 0.95f)
         effectiveStyle == GlassStyle.SUBTLE_GLASS ->
-            (baseKeyOpacity - baseTransparency * 0.08f).coerceIn(0.78f, 0.96f)
+            (baseKeyOpacity.coerceAtLeast(0.92f) - baseTransparency * 0.04f).coerceIn(0.90f, 0.98f)
         preset == KeyboardThemePreset.LIQUID_GLASS && !effectiveDark ->
-            (baseKeyOpacity.coerceAtLeast(0.95f) - baseTransparency * 0.03f).coerceIn(0.92f, 0.99f)
+            (baseKeyOpacity.coerceAtLeast(0.98f) - baseTransparency * 0.01f).coerceIn(0.97f, 1.0f)
         else ->
-            (baseKeyOpacity - baseTransparency * 0.14f).coerceIn(0.68f, 0.94f)
+            (baseKeyOpacity.coerceAtLeast(0.92f) - baseTransparency * 0.04f).coerceIn(0.90f, 0.98f)
     }
 
+    // Keep the keyboard tray backdrop opaque/near-opaque so underlying host app text & bars never ghost through
     val backgroundAlpha = when {
         effectiveStyle == GlassStyle.CLASSIC || settings.highContrast -> 1.0f
-        else -> (baseBgOpacity - baseTransparency * 0.12f).coerceIn(0.60f, 0.98f)
+        preset == KeyboardThemePreset.LIQUID_GLASS && !effectiveDark -> 1.0f
+        else -> (baseBgOpacity.coerceAtLeast(0.96f) - baseTransparency * 0.02f).coerceIn(0.96f, 1.0f)
     }
 
     val reflectionAlpha = when {
@@ -157,39 +159,39 @@ fun resolveGlassMaterial(
         }
         KeyboardThemePreset.CRYSTAL_GLASS -> if (effectiveDark) {
             listOf(
-                Color(0xFF232834).copy(alpha = (backgroundAlpha - 0.04f).coerceAtLeast(0.58f)),
-                Color(0xFF151923).copy(alpha = backgroundAlpha),
-                Color(0xFF0F121A).copy(alpha = (backgroundAlpha + 0.04f).coerceAtMost(0.98f))
+                Color(0xFF232834).copy(alpha = backgroundAlpha.coerceAtLeast(0.96f)),
+                Color(0xFF151923).copy(alpha = backgroundAlpha.coerceAtLeast(0.98f)),
+                Color(0xFF0F121A).copy(alpha = 1.0f)
             )
         } else {
             listOf(
-                Color(0xFFECF1F8).copy(alpha = (backgroundAlpha - 0.04f).coerceAtLeast(0.62f)),
-                Color(0xFFD9E1EE).copy(alpha = backgroundAlpha),
-                Color(0xFFCAD3E4).copy(alpha = (backgroundAlpha + 0.04f).coerceAtMost(0.98f))
+                Color(0xFFECF1F8).copy(alpha = backgroundAlpha.coerceAtLeast(0.96f)),
+                Color(0xFFD9E1EE).copy(alpha = backgroundAlpha.coerceAtLeast(0.98f)),
+                Color(0xFFCAD3E4).copy(alpha = 1.0f)
             )
         }
         KeyboardThemePreset.FROSTED_GLASS -> if (effectiveDark) {
             listOf(
-                Color(0xFF2B2B30).copy(alpha = backgroundAlpha),
-                Color(0xFF212126).copy(alpha = backgroundAlpha),
-                Color(0xFF1B1B20).copy(alpha = (backgroundAlpha + 0.03f).coerceAtMost(0.98f))
+                Color(0xFF2B2B30).copy(alpha = backgroundAlpha.coerceAtLeast(0.97f)),
+                Color(0xFF212126).copy(alpha = backgroundAlpha.coerceAtLeast(0.98f)),
+                Color(0xFF1B1B20).copy(alpha = 1.0f)
             )
         } else {
             listOf(
-                Color(0xFFE9ECF2).copy(alpha = backgroundAlpha),
-                Color(0xFFDDE0E7).copy(alpha = backgroundAlpha),
-                Color(0xFFD3D7DF).copy(alpha = (backgroundAlpha + 0.03f).coerceAtMost(0.98f))
+                Color(0xFFE9ECF2).copy(alpha = backgroundAlpha.coerceAtLeast(0.97f)),
+                Color(0xFFDDE0E7).copy(alpha = backgroundAlpha.coerceAtLeast(0.98f)),
+                Color(0xFFD3D7DF).copy(alpha = 1.0f)
             )
         }
         KeyboardThemePreset.SOFT_TRANSLUCENT -> if (effectiveDark) {
             listOf(
-                Color(0xFF24262E).copy(alpha = (backgroundAlpha - 0.06f).coerceAtLeast(0.55f)),
-                Color(0xFF1B1D24).copy(alpha = backgroundAlpha)
+                Color(0xFF24262E).copy(alpha = backgroundAlpha.coerceAtLeast(0.96f)),
+                Color(0xFF1B1D24).copy(alpha = backgroundAlpha.coerceAtLeast(0.99f))
             )
         } else {
             listOf(
-                Color(0xFFEAEFF7).copy(alpha = (backgroundAlpha - 0.06f).coerceAtLeast(0.60f)),
-                Color(0xFFD7DCE6).copy(alpha = backgroundAlpha)
+                Color(0xFFEAEFF7).copy(alpha = backgroundAlpha.coerceAtLeast(0.96f)),
+                Color(0xFFD7DCE6).copy(alpha = backgroundAlpha.coerceAtLeast(0.99f))
             )
         }
         KeyboardThemePreset.CLASSIC_DARK -> listOf(Color(0xFF1B1B1D), Color(0xFF1B1B1D))
@@ -199,9 +201,9 @@ fun resolveGlassMaterial(
                 listOf(Color(0xFF1B1B1D), Color(0xFF1B1B1D))
             } else {
                 listOf(
-                    Color(0xFF2A2A32).copy(alpha = (backgroundAlpha + 0.02f).coerceAtMost(0.97f)),
-                    Color(0xFF1B1B21).copy(alpha = backgroundAlpha),
-                    Color(0xFF131318).copy(alpha = (backgroundAlpha + 0.05f).coerceAtMost(0.99f))
+                    Color(0xFF25262E).copy(alpha = 0.99f),
+                    Color(0xFF1B1B21).copy(alpha = 1.0f),
+                    Color(0xFF131318).copy(alpha = 1.0f)
                 )
             }
         } else {
@@ -209,9 +211,9 @@ fun resolveGlassMaterial(
                 listOf(Color(0xFFD1D3D9), Color(0xFFD1D3D9))
             } else {
                 listOf(
-                    Color(0xFFC7CBD1).copy(alpha = (backgroundAlpha + 0.04f).coerceAtMost(0.99f)),
-                    Color(0xFFC4C8CE).copy(alpha = (backgroundAlpha + 0.04f).coerceAtMost(0.99f)),
-                    Color(0xFFC0C5CC).copy(alpha = (backgroundAlpha + 0.05f).coerceAtMost(1.0f))
+                    Color(0xFFC9CDD3),
+                    Color(0xFFC5C9CF),
+                    Color(0xFFC1C6CD)
                 )
             }
         }

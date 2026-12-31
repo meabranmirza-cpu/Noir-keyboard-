@@ -125,8 +125,8 @@ fun ClipboardPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(panelHeight + 24.dp)
-            .background(Color.Transparent)
+            .height(panelHeight)
+            .background(colors.background)
             .padding(horizontal = 8.dp, vertical = 6.dp)
             .testTag("clipboard_panel")
     ) {

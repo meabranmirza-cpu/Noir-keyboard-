@@ -58,6 +58,10 @@ class FastKeyPopupState {
         private set
     var topPx by mutableFloatStateOf(0f)
         private set
+    var widthPx by mutableFloatStateOf(0f)
+        private set
+    var heightPx by mutableFloatStateOf(0f)
+        private set
     var revision by mutableIntStateOf(0)
         private set
 
@@ -80,7 +84,9 @@ class FastKeyPopupState {
         xPx: Float,
         yPx: Float,
         liftDistancePx: Float,
-        motion: KeyboardMotionSpec
+        motion: KeyboardMotionSpec,
+        popupWidthPx: Float = 0f,
+        popupHeightPx: Float = 0f
     ) {
         // Cancel any pending dismiss or prior pop animation immediately (never build queues!)
         dismissJob?.cancel()
@@ -92,6 +98,8 @@ class FastKeyPopupState {
         isBangla = bangla
         leftPx = xPx
         topPx = yPx
+        if (popupWidthPx > 0f) widthPx = popupWidthPx
+        if (popupHeightPx > 0f) heightPx = popupHeightPx
         isVisible = true
         // Immediately opaque on frame 0 — zero coroutine dispatch delay
         instantAlpha = 1f
@@ -106,13 +114,13 @@ class FastKeyPopupState {
             return
         }
 
+        // Crisp subtle pop anchored right above the pressed key (no oversized wobble/disconnect)
         val startScale = when {
-            sameKey && motion.isBoost -> 0.90f
-            sameKey -> 0.94f
-            motion.isBoost -> 0.84f
-            else -> 0.90f
+            sameKey -> 0.96f
+            motion.isBoost -> 0.93f
+            else -> 0.95f
         }
-        val startLift = if (motion.isBoost) liftDistancePx else liftDistancePx * 0.55f
+        val startLift = if (motion.isBoost) liftDistancePx.coerceAtMost(10f) else liftDistancePx.coerceAtMost(6f)
 
         animJob = scope.launch {
             fadeAlpha.snapTo(1f)
@@ -140,10 +148,10 @@ class FastKeyPopupState {
         dismissJob = scope.launch {
             // Brief visual persistence so even ultra-fast taps show the popup cleanly without flicker
             val holdMs = when {
-                !motion.isActive -> 22L
-                motion.isLightweight -> 28L
-                motion.isBalanced -> 38L
-                else -> 44L
+                !motion.isActive -> 18L
+                motion.isLightweight -> 22L
+                motion.isBalanced -> 30L
+                else -> 36L
             }
             delay(holdMs)
             if (revision != expectedRevision) return@launch
@@ -170,6 +178,7 @@ class FastKeyPopupState {
 
 /**
  * Hardware-accelerated warm ivory-white iOS-inspired key preview capsule.
+ * Sized proportionally to the pressed key and anchored cleanly right above it.
  * Uses drawWithCache to avoid allocating Brushes/Sizes/Offsets on every frame,
  * keeping 60 / 90 / 120 Hz typing silky-smooth on API 24–37+ devices.
  */
@@ -178,59 +187,68 @@ fun FastKeyPopupOverlay(
     state: FastKeyPopupState,
     isDark: Boolean,
     cornerRadiusDp: Dp,
-    popupWidthDp: Dp = 56.dp,
-    popupHeightDp: Dp = 54.dp,
+    popupWidthDp: Dp = 46.dp,
+    popupHeightDp: Dp = 46.dp,
     modifier: Modifier = Modifier
 ) {
     if (!state.isVisible || state.label.isEmpty()) return
 
     val density = LocalDensity.current
-    val cornerPx = with(density) { cornerRadiusDp.toPx() }
-    val shadowOffsetPx = with(density) { 4.dp.toPx() }
-    val strokePx = with(density) { 1.dp.toPx() }
+    val effectiveWidthDp = if (state.widthPx > 0f) with(density) { state.widthPx.toDp() } else popupWidthDp
+    val effectiveHeightDp = if (state.heightPx > 0f) with(density) { state.heightPx.toDp() } else popupHeightDp
+    val cornerPx = with(density) { cornerRadiusDp.coerceIn(8.dp, 13.dp).toPx() }
+    val shadowOffsetPx = with(density) { 2.5.dp.toPx() }
+    val strokePx = with(density) { 0.85.dp.toPx() }
 
     val palette = remember(isDark) {
         if (isDark) {
             PopupPalette(
-                bodyTop = Color(0xFF4B4E57),
-                bodyMid = Color(0xFF3E414A),
-                bodyBot = Color(0xFF32353E),
-                rimTop = Color.White.copy(alpha = 0.44f),
+                bodyTop = Color(0xFF4F525C),
+                bodyMid = Color(0xFF42454E),
+                bodyBot = Color(0xFF363942),
+                rimTop = Color.White.copy(alpha = 0.42f),
                 rimMid = Color(0xFFD5DCF0).copy(alpha = 0.14f),
-                rimBot = Color.Black.copy(alpha = 0.46f),
-                sheenTop = Color.White.copy(alpha = 0.18f),
+                rimBot = Color.Black.copy(alpha = 0.44f),
+                sheenTop = Color.White.copy(alpha = 0.16f),
                 text = Color(0xFFFFFFFF),
-                ambientShadow = Color.Black.copy(alpha = 0.34f),
+                ambientShadow = Color.Black.copy(alpha = 0.30f),
                 contactShadow = Color.Black.copy(alpha = 0.22f)
             )
         } else {
             PopupPalette(
-                bodyTop = Color(0xFFFCFBFA),
-                bodyMid = Color(0xFFF6F5F3),
-                bodyBot = Color(0xFFECEBE9),
-                rimTop = Color.White.copy(alpha = 0.96f),
-                rimMid = Color(0xFFE0E3EA).copy(alpha = 0.54f),
-                rimBot = Color(0xFF9EA4B0).copy(alpha = 0.38f),
-                sheenTop = Color.White.copy(alpha = 0.72f),
+                bodyTop = Color(0xFFFEFCFA),
+                bodyMid = Color(0xFFF8F6F3),
+                bodyBot = Color(0xFFEFEDEA),
+                rimTop = Color.White.copy(alpha = 0.98f),
+                rimMid = Color(0xFFDDE0E6).copy(alpha = 0.62f),
+                rimBot = Color(0xFF9EA4B0).copy(alpha = 0.42f),
+                sheenTop = Color.White.copy(alpha = 0.68f),
                 text = Color(0xFF0A0B0D),
-                ambientShadow = Color(0xFF232732).copy(alpha = 0.18f),
-                contactShadow = Color(0xFF232732).copy(alpha = 0.11f)
+                ambientShadow = Color(0xFF1F232E).copy(alpha = 0.16f),
+                contactShadow = Color(0xFF1F232E).copy(alpha = 0.12f)
             )
         }
+    }
+
+    val glyphFontSize = when {
+        state.label.length > 2 -> 18.sp
+        state.isBangla -> 22.sp
+        effectiveWidthDp < 42.dp -> 23.sp
+        else -> 26.sp
     }
 
     Box(modifier = modifier) {
         Box(
             modifier = Modifier
-                .width(popupWidthDp)
-                .height(popupHeightDp)
+                .width(effectiveWidthDp)
+                .height(effectiveHeightDp)
                 .graphicsLayer {
                     translationX = state.leftPx
                     translationY = state.topPx + state.liftPx.value
                     scaleX = state.scale.value
                     scaleY = state.scale.value
                     alpha = state.instantAlpha * state.fadeAlpha.value
-                    transformOrigin = TransformOrigin(0.5f, 0.94f)
+                    transformOrigin = TransformOrigin(0.5f, 1.0f)
                 }
                 .drawWithCache {
                     val corner = CornerRadius(cornerPx, cornerPx)
@@ -244,7 +262,7 @@ fun FastKeyPopupOverlay(
                     val sheenBrush = Brush.verticalGradient(
                         colors = listOf(palette.sheenTop, Color.Transparent),
                         startY = 0f,
-                        endY = h * 0.44f
+                        endY = h * 0.42f
                     )
                     val rimBrush = Brush.verticalGradient(
                         colors = listOf(palette.rimTop, palette.rimMid, palette.rimBot),
@@ -256,7 +274,7 @@ fun FastKeyPopupOverlay(
                     val rimOffset = Offset(strokePx * 0.5f, strokePx * 0.5f)
                     val ambientOffset = Offset(0f, shadowOffsetPx)
                     val ambientSize = Size(w, h)
-                    val contactOffset = Offset(strokePx * 0.5f, shadowOffsetPx * 0.42f)
+                    val contactOffset = Offset(strokePx * 0.5f, shadowOffsetPx * 0.48f)
                     val contactSize = Size((w - strokePx).coerceAtLeast(0f), h)
 
                     onDrawBehind {
@@ -289,7 +307,7 @@ fun FastKeyPopupOverlay(
                 text = state.label,
                 color = palette.text,
                 fontFamily = if (state.isBangla) BanglaFontFamily else InterFontFamily,
-                fontSize = if (state.label.length > 2) 22.sp else 31.sp,
+                fontSize = glyphFontSize,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
             )

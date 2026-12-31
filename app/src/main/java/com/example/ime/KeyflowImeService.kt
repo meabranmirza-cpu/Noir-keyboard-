@@ -74,15 +74,43 @@ class KeyflowImeService : InputMethodService(),
         runCatching { clipboardManager?.addPrimaryClipChangedListener(clipListener) }
     }
 
-    override fun onCreateInputView(): View {
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+    private fun moveToLifecycleState(target: Lifecycle.State) {
+        var current = lifecycleRegistry.currentState
+        if (current == Lifecycle.State.DESTROYED) return
+        while (current.ordinal < target.ordinal) {
+            val next = when (current) {
+                Lifecycle.State.INITIALIZED -> Lifecycle.Event.ON_CREATE
+                Lifecycle.State.CREATED -> Lifecycle.Event.ON_START
+                Lifecycle.State.STARTED -> Lifecycle.Event.ON_RESUME
+                else -> return
+            }
+            lifecycleRegistry.handleLifecycleEvent(next)
+            current = lifecycleRegistry.currentState
+        }
+        while (current.ordinal > target.ordinal) {
+            val next = when (current) {
+                Lifecycle.State.RESUMED -> Lifecycle.Event.ON_PAUSE
+                Lifecycle.State.STARTED -> Lifecycle.Event.ON_STOP
+                Lifecycle.State.CREATED -> Lifecycle.Event.ON_DESTROY
+                else -> return
+            }
+            lifecycleRegistry.handleLifecycleEvent(next)
+            current = lifecycleRegistry.currentState
+        }
+    }
 
-        // Attach owners on the IME decor view so Compose works reliably in all host apps
-        window?.window?.decorView?.let { decor ->
-            decor.setViewTreeLifecycleOwner(this)
-            decor.setViewTreeViewModelStoreOwner(this)
-            decor.setViewTreeSavedStateRegistryOwner(this)
+    override fun onCreateInputView(): View {
+        moveToLifecycleState(Lifecycle.State.RESUMED)
+
+        // Ensure outer IME window pixels outside rounded tray corners stay transparent
+        // while the Compose keyboard tray itself renders with opaque anti-ghosting surfaces.
+        window?.window?.let { win ->
+            win.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            win.decorView.let { decor ->
+                decor.setViewTreeLifecycleOwner(this)
+                decor.setViewTreeViewModelStoreOwner(this)
+                decor.setViewTreeSavedStateRegistryOwner(this)
+            }
         }
 
         val view = ComposeView(this).apply {
@@ -98,12 +126,14 @@ class KeyflowImeService : InputMethodService(),
                     onAlternateSelected = controller::onAlternateSelected,
                     onSwipeTrailCompleted = controller::onSwipeTrailCompleted,
                     onSuggestionSelected = controller::onSuggestionSelected,
+                    onRemoveDuplicateWord = controller::onRemoveDuplicateWord,
                     onUndoCorrection = controller::onUndoAutoCorrection,
                     onEmojiSelected = controller::onEmojiSelected,
                     onToggleFavoriteEmoji = controller::toggleFavoriteEmoji,
                     onToggleEmoji = controller::toggleEmojiPanel,
                     onToggleClipboard = controller::toggleClipboardPanel,
                     onToggleTextEdit = controller::toggleTextEditPanel,
+                    onToggleQuickSettings = controller::toggleQuickSettingsPanel,
                     onTextEditAction = controller::onTextEditAction,
                     onCloseOverlay = controller::closeOverlayToAlpha,
                     onClipboardPaste = controller::onClipboardItemPaste,
@@ -118,6 +148,10 @@ class KeyflowImeService : InputMethodService(),
                     onToggleOneHanded = controller::toggleOneHandedMode,
                     onSetOneHanded = controller::setOneHandedMode,
                     onSetTabletLayout = controller::setTabletLayoutMode,
+                    onQuickToggle = controller::setQuickToggle,
+                    onQuickHeightScale = controller::setQuickHeightScale,
+                    onQuickAnimationMode = controller::setQuickAnimationMode,
+                    onQuickCycleTheme = controller::cycleThemePreset,
                     onOpenSettings = controller::openSettings,
                     onSwitchLanguageLongPress = { controller.toggleLanguageMenu(true) },
                     onSelectLanguage = controller::selectLanguage,
@@ -125,6 +159,7 @@ class KeyflowImeService : InputMethodService(),
                     onSpaceDragStart = controller::onSpaceDragStart,
                     onSpaceDragDelta = controller::onSpaceDragDelta,
                     onSpaceDragEnd = controller::onSpaceDragEnd,
+                    onBackspaceSwipeDeleteWord = controller::onBackspaceSwipeDeleteWord,
                     applyNavigationBarInsets = true
                 )
             }
@@ -140,7 +175,8 @@ class KeyflowImeService : InputMethodService(),
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        window?.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        moveToLifecycleState(Lifecycle.State.RESUMED)
         controller.onStartInput(info)
     }
 
@@ -158,9 +194,13 @@ class KeyflowImeService : InputMethodService(),
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
-        if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
-        }
+        moveToLifecycleState(Lifecycle.State.STARTED)
+        controller.onFinishInput()
+    }
+
+    override fun onWindowHidden() {
+        super.onWindowHidden()
+        moveToLifecycleState(Lifecycle.State.STARTED)
         controller.onFinishInput()
     }
 
@@ -172,9 +212,8 @@ class KeyflowImeService : InputMethodService(),
     override fun onDestroy() {
         runCatching { clipboardManager?.removePrimaryClipChangedListener(clipListener) }
         controller.release()
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        rootComposeView = null
+        moveToLifecycleState(Lifecycle.State.DESTROYED)
         store.clear()
         super.onDestroy()
     }

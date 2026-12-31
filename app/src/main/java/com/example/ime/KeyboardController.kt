@@ -49,6 +49,7 @@ data class KeyboardUiState(
     val pendingAutoCorrection: String? = null,
     val undoCorrection: UndoCorrection? = null,
     val currentWord: String = "",
+    val duplicateWord: String? = null,
     val clipboardItems: List<ClipboardItemEntity> = emptyList(),
     val personalPatterns: List<UserPatternEntity> = emptyList(),
     val voiceState: VoiceState = VoiceState.Idle,
@@ -93,6 +94,11 @@ class KeyboardController(
     private var lastSpaceTapTime = 0L
     private var cursorDragRemainder = 0f
     private var lastSwipedWordLength: Int = 0
+    private var pendingKeystrokesStat = 0L
+    private var pendingWordsStat = 0L
+    private var pendingCorrectionsStat = 0L
+    private var pendingSnippetsStat = 0L
+    private var lastStatsFlushMs = 0L
 
     init {
         scope.launch {
@@ -179,11 +185,13 @@ class KeyboardController(
     }
 
     fun onFinishInput() {
+        flushStatsIfNeeded(force = true)
         voiceController.stopListening()
         lastSwipedWordLength = 0
         _uiState.update {
             it.copy(
                 undoCorrection = null,
+                duplicateWord = null,
                 isCursorDragActive = false,
                 isSelectingText = false,
                 showLanguageMenu = false
@@ -509,6 +517,79 @@ class KeyboardController(
         }
     }
 
+    fun toggleQuickSettingsPanel() {
+        _uiState.update {
+            val next = if (it.layoutMode == KeyboardLayoutMode.QUICK_SETTINGS) KeyboardLayoutMode.ALPHA else KeyboardLayoutMode.QUICK_SETTINGS
+            it.copy(layoutMode = next, showLanguageMenu = false)
+        }
+    }
+
+    fun setQuickToggle(key: String, value: Boolean) {
+        scope.launch { repository.setToggle(key, value) }
+    }
+
+    fun setQuickHeightScale(scale: Float) {
+        scope.launch { repository.updateHeightScale(scale.coerceIn(0.85f, 1.25f)) }
+    }
+
+    fun setQuickAnimationMode(mode: com.example.data.AnimationMode) {
+        scope.launch { repository.updateAnimationMode(mode) }
+    }
+
+    fun cycleThemePreset() {
+        val presets = com.example.data.KeyboardThemePreset.entries
+        val cur = _uiState.value.settings.activeThemePreset
+        val next = presets[(presets.indexOf(cur) + 1) % presets.size]
+        scope.launch { repository.applyThemePreset(next) }
+    }
+
+    fun onRemoveDuplicateWord() {
+        val ic = inputConnectionProvider() ?: return
+        val dup = _uiState.value.duplicateWord ?: return
+        val before = ic.getTextBeforeCursor(96, 0)?.toString().orEmpty()
+        val trailingSpaces = before.takeLastWhile { it.isWhitespace() }.length
+        val trimmed = before.dropLast(trailingSpaces)
+        if (!trimmed.endsWith(dup, ignoreCase = true)) {
+            _uiState.update { it.copy(duplicateWord = null) }
+            return
+        }
+        val beforeDup = trimmed.dropLast(dup.length)
+        val spacesBetween = beforeDup.takeLastWhile { it.isWhitespace() }.length
+        val deleteLen = dup.length + spacesBetween + trailingSpaces
+        if (deleteLen > 0) {
+            ic.beginBatchEdit()
+            ic.deleteSurroundingText(deleteLen, 0)
+            if (trailingSpaces > 0) ic.commitText(" ", 1)
+            ic.endBatchEdit()
+        }
+        _uiState.update { it.copy(duplicateWord = null) }
+        refreshSuggestions()
+    }
+
+    fun onBackspaceSwipeDeleteWord() {
+        val ic = inputConnectionProvider() ?: return
+        val state = _uiState.value
+        if (!state.settings.backspaceSwipeDeleteEnabled) return
+        val before = ic.getTextBeforeCursor(64, 0)?.toString().orEmpty()
+        if (before.isEmpty()) return
+        val trailingSpaces = before.takeLastWhile { it.isWhitespace() }.length
+        val core = before.dropLast(trailingSpaces)
+        val wordLen = core.takeLastWhile { isWordChar(it) }.length
+        val delLen = if (wordLen > 0) trailingSpaces + wordLen else trailingSpaces.coerceAtLeast(1)
+        ic.deleteSurroundingText(delLen, 0)
+        feedback.playKeyFeedback(
+            view = rootViewProvider(),
+            soundEnabled = state.settings.soundEnabled,
+            hapticsEnabled = state.settings.hapticsEnabled,
+            hapticStrength = state.settings.hapticStrength,
+            sound = FeedbackController.KeySound.DELETE,
+            soundVolume = state.settings.soundVolume,
+            specialKeyFeedback = state.settings.specialKeyFeedback
+        )
+        _uiState.update { it.copy(undoCorrection = null, duplicateWord = null) }
+        refreshSuggestions(before.dropLast(delLen))
+    }
+
     fun closeOverlayToAlpha() {
         _uiState.update { it.copy(layoutMode = KeyboardLayoutMode.ALPHA, isSelectingText = false, showLanguageMenu = false) }
     }
@@ -633,6 +714,7 @@ class KeyboardController(
     }
 
     fun release() {
+        flushStatsIfNeeded(force = true)
         voiceController.stopListening()
         scope.cancel()
     }
@@ -656,14 +738,17 @@ class KeyboardController(
         val state = _uiState.value
         val before = ic.getTextBeforeCursor(4, 0)?.toString().orEmpty()
 
+        val allowSmartText = !state.editorContext.isPasswordOrSensitive &&
+            state.editorContext.fieldType != InputFieldType.EMAIL &&
+            state.editorContext.fieldType != InputFieldType.URL
+
         val (trimCount, smartOut) = SmartPunctuation.transform(
             input = output,
             textBeforeCursor = before,
-            enabled = state.settings.smartPunctuationEnabled &&
-                !state.editorContext.isPasswordOrSensitive &&
-                state.editorContext.fieldType != InputFieldType.EMAIL &&
-                state.editorContext.fieldType != InputFieldType.URL
+            enabled = state.settings.smartPunctuationEnabled && allowSmartText
         )
+
+        recordStatsIfAllowed(keystrokes = 1L)
 
         val isWordBoundaryPunct = smartOut in listOf(".", ",", "!", "?", ";", ":")
         if (isWordBoundaryPunct) {
@@ -680,6 +765,27 @@ class KeyboardController(
             }
             if (smartOut in listOf(".", "!", "?")) {
                 updateAutoCapitalization()
+            }
+            refreshSuggestions()
+            return
+        }
+
+        val closingPair = SmartPunctuation.autoPairClosing(
+            opening = output,
+            textBeforeCursor = before,
+            enabled = state.settings.autoPairBracketsEnabled && allowSmartText
+        )
+        if (closingPair != null && trimCount == 0 && output in listOf("(", "[", "{", "\"")) {
+            val pairOpen = if (state.settings.smartPunctuationEnabled && output == "\"") "“" else output
+            val pairClose = if (pairOpen == "“") "”" else closingPair
+            ic.beginBatchEdit()
+            ic.commitText("$pairOpen$pairClose", 1)
+            ic.endBatchEdit()
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT))
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_LEFT))
+            _uiState.update {
+                val nextShift = if (it.shiftState == ShiftState.SHIFTED) ShiftState.OFF else it.shiftState
+                it.copy(shiftState = nextShift, undoCorrection = null)
             }
             refreshSuggestions()
             return
@@ -708,6 +814,7 @@ class KeyboardController(
         ic.commitText(toCommit, 1)
         ic.endBatchEdit()
 
+        recordStatsIfAllowed(keystrokes = 1L)
         _uiState.update { it.copy(undoCorrection = null) }
         refreshSuggestions()
     }
@@ -760,6 +867,7 @@ class KeyboardController(
             ic.deleteSurroundingText(currentWord.length, 0)
             ic.commitText("$expanded$suffix", 1)
             ic.endBatchEdit()
+            recordStatsIfAllowed(words = 1L, snippets = 1L)
             _uiState.update { it.copy(undoCorrection = UndoCorrection(currentWord, expanded)) }
             return
         }
@@ -772,6 +880,7 @@ class KeyboardController(
             ic.commitText("$correction$suffix", 1)
             ic.endBatchEdit()
             learnWordIfAllowed(correction)
+            recordStatsIfAllowed(words = 1L, corrections = 1L)
             _uiState.update {
                 it.copy(
                     undoCorrection = UndoCorrection(currentWord, correction),
@@ -782,8 +891,10 @@ class KeyboardController(
         }
 
         ic.commitText(suffix, 1)
-        val prevWord = extractPreviousWord(ic, currentWord)
-        val prevTwo = extractPreviousTwoWords(ic, currentWord)
+        recordStatsIfAllowed(words = 1L)
+        val snapshot = ic.getTextBeforeCursor(96, 0)?.toString().orEmpty()
+        val prevWord = extractPreviousWordFrom(snapshot.dropLast(suffix.length), currentWord)
+        val prevTwo = extractPreviousTwoWordsFrom(snapshot.dropLast(suffix.length), currentWord)
         learnWordIfAllowed(currentWord)
         recordPatternIfAllowed(currentWord, prevWord, prevTwo, acceptedDelta = 1, rejectedDelta = 0)
         lastAcceptedSuggestion = null
@@ -889,16 +1000,32 @@ class KeyboardController(
         }
     }
 
-    private fun refreshSuggestions() {
+    /**
+     * Single-IPC snapshot refresh: fetches getTextBeforeCursor(96, 0) ONCE per event
+     * instead of 3+ separate binder IPC calls per keystroke.
+     */
+    private fun refreshSuggestions(preloadedBefore: String? = null) {
         val state = _uiState.value
         if (!state.settings.predictiveTextEnabled || !state.editorContext.allowSuggestions) {
-            _uiState.update { it.copy(suggestions = emptyList(), pendingAutoCorrection = null, currentWord = "", inlineHint = null) }
+            _uiState.update {
+                it.copy(
+                    suggestions = emptyList(),
+                    pendingAutoCorrection = null,
+                    currentWord = "",
+                    duplicateWord = null,
+                    inlineHint = null
+                )
+            }
             return
         }
-        val ic = inputConnectionProvider()
-        val currentWord = if (ic != null) extractWordBeforeCursor(ic) else ""
-        val previousWord = if (ic != null) extractPreviousWord(ic, currentWord) else ""
-        val previousTwoWords = if (ic != null) extractPreviousTwoWords(ic, currentWord) else ""
+        val before = preloadedBefore ?: inputConnectionProvider()?.getTextBeforeCursor(96, 0)?.toString().orEmpty()
+        val currentWord = extractWordFrom(before)
+        val previousWord = extractPreviousWordFrom(before, currentWord)
+        val previousTwoWords = extractPreviousTwoWordsFrom(before, currentWord)
+
+        val duplicate = if (!state.editorContext.isPasswordOrSensitive && state.settings.duplicateWordDetectionEnabled) {
+            SmartPunctuation.detectDuplicateWord(before, enabled = true)
+        } else null
 
         val result = predictionEngine.predict(
             language = state.settings.activeLanguage,
@@ -926,36 +1053,43 @@ class KeyboardController(
                 suggestions = result.suggestions,
                 pendingAutoCorrection = result.autoCorrection,
                 currentWord = currentWord,
+                duplicateWord = duplicate,
                 inlineHint = inlineHint
             )
         }
     }
 
     private fun extractWordBeforeCursor(ic: InputConnection): String {
-        val before = ic.getTextBeforeCursor(32, 0)?.toString().orEmpty()
+        val before = ic.getTextBeforeCursor(48, 0)?.toString().orEmpty()
+        return extractWordFrom(before)
+    }
+
+    private fun extractWordFrom(before: String): String {
         if (before.isEmpty()) return ""
-        val sb = StringBuilder()
-        for (i in before.length - 1 downTo 0) {
-            val ch = before[i]
-            if (isWordChar(ch)) sb.append(ch) else break
-        }
-        return sb.reverse().toString()
+        var i = before.length - 1
+        while (i >= 0 && isWordChar(before[i])) i--
+        return before.substring(i + 1)
     }
 
     private fun extractPreviousWord(ic: InputConnection, currentWord: String): String {
         val before = ic.getTextBeforeCursor(64, 0)?.toString().orEmpty()
+        return extractPreviousWordFrom(before, currentWord)
+    }
+
+    private fun extractPreviousWordFrom(before: String, currentWord: String): String {
         val trimmed = before.dropLast(currentWord.length).trimEnd()
         if (trimmed.isEmpty()) return ""
-        val sb = StringBuilder()
-        for (i in trimmed.length - 1 downTo 0) {
-            val ch = trimmed[i]
-            if (isWordChar(ch)) sb.append(ch) else break
-        }
-        return sb.reverse().toString()
+        var i = trimmed.length - 1
+        while (i >= 0 && isWordChar(trimmed[i])) i--
+        return trimmed.substring(i + 1)
     }
 
     private fun extractPreviousTwoWords(ic: InputConnection, currentWord: String): String {
         val before = ic.getTextBeforeCursor(96, 0)?.toString().orEmpty()
+        return extractPreviousTwoWordsFrom(before, currentWord)
+    }
+
+    private fun extractPreviousTwoWordsFrom(before: String, currentWord: String): String {
         val beforeCurrent = before.dropLast(currentWord.length).trimEnd()
         if (beforeCurrent.isEmpty()) return ""
         val last = beforeCurrent.takeLastWhile { isWordChar(it) }
@@ -965,6 +1099,38 @@ class KeyboardController(
         val secondLast = beforeLast.takeLastWhile { isWordChar(it) }
         if (secondLast.isEmpty()) return ""
         return "$secondLast $last"
+    }
+
+    private fun recordStatsIfAllowed(
+        keystrokes: Long = 0L,
+        words: Long = 0L,
+        corrections: Long = 0L,
+        snippets: Long = 0L
+    ) {
+        if (_uiState.value.editorContext.isPasswordOrSensitive) return
+        pendingKeystrokesStat += keystrokes
+        pendingWordsStat += words
+        pendingCorrectionsStat += corrections
+        pendingSnippetsStat += snippets
+        flushStatsIfNeeded(force = false)
+    }
+
+    private fun flushStatsIfNeeded(force: Boolean) {
+        val k = pendingKeystrokesStat
+        val w = pendingWordsStat
+        val c = pendingCorrectionsStat
+        val s = pendingSnippetsStat
+        if (k == 0L && w == 0L && c == 0L && s == 0L) return
+        val now = System.currentTimeMillis()
+        if (!force && (k + w + c + s) < 12L && (now - lastStatsFlushMs) < 5000L) return
+        pendingKeystrokesStat = 0L
+        pendingWordsStat = 0L
+        pendingCorrectionsStat = 0L
+        pendingSnippetsStat = 0L
+        lastStatsFlushMs = now
+        scope.launch {
+            repository.incrementTypingStats(keystrokes = k, words = w, corrections = c, snippets = s)
+        }
     }
 
     private fun isWordChar(ch: Char): Boolean {
