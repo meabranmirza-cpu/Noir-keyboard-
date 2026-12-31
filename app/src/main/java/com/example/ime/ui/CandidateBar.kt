@@ -8,6 +8,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -215,7 +217,16 @@ fun CandidateBar(
                 AnimatedContent(
                     targetState = suggestions,
                     transitionSpec = {
-                        fadeIn(motion.layoutTween()) togetherWith fadeOut(motion.layoutTween())
+                        if (!motion.isActive || motion.isLightweight) {
+                            fadeIn(motion.suggestionTween()) togetherWith fadeOut(motion.suggestionTween())
+                        } else {
+                            (fadeIn(motion.suggestionTween()) +
+                                slideInHorizontally(motion.suggestionTween()) { it / 14 })
+                                .togetherWith(
+                                    fadeOut(motion.suggestionTween()) +
+                                        slideOutHorizontally(motion.suggestionTween()) { -it / 18 }
+                                )
+                        }
                     },
                     label = "candidate_bar"
                 ) { list ->

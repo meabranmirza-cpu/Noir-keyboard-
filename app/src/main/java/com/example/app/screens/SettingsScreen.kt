@@ -69,6 +69,7 @@ import com.example.app.components.IosSectionHeader
 import com.example.app.components.IosSegmentedPicker
 import com.example.app.components.IosSliderRow
 import com.example.app.components.IosToggleRow
+import com.example.data.AnimationMode
 import com.example.data.KeyboardSettings
 import com.example.data.TabletLayoutMode
 import kotlin.math.roundToInt
@@ -80,6 +81,7 @@ fun SettingsScreen(
     replacementCount: Int,
     clipboardCount: Int,
     onSetToggle: (String, Boolean) -> Unit,
+    onSetAnimationMode: (AnimationMode) -> Unit = {},
     onSetFloat: (String, Float) -> Unit,
     onSetHapticStrength: (Float) -> Unit,
     onSetHeightScale: (Float) -> Unit,
@@ -270,6 +272,14 @@ fun SettingsScreen(
                     checked = settings.longPressAlternatesEnabled,
                     onCheckedChange = { onSetToggle("long_press_alts", it) }
                 )
+                IosRowDivider()
+                IosToggleRow(
+                    title = "Password Number Row",
+                    subtitle = "Show 0–9 row and @ key inside password fields",
+                    checked = settings.passwordNumberRowEnabled,
+                    tag = "toggle_password_number_row",
+                    onCheckedChange = { onSetToggle("password_number_row", it) }
+                )
             }
         }
 
@@ -336,6 +346,28 @@ fun SettingsScreen(
                     checked = settings.showToolbar,
                     onCheckedChange = { onSetToggle("toolbar", it) }
                 )
+                IosRowDivider()
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Animation Mode",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    val animModes = AnimationMode.entries
+                    IosSegmentedPicker(
+                        options = animModes.map { it.shortLabel },
+                        selectedIndex = animModes.indexOf(settings.animationMode).coerceAtLeast(0),
+                        onSelected = { onSetAnimationMode(animModes[it]) }
+                    )
+                    Text(
+                        text = settings.animationMode.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 IosRowDivider()
                 IosSliderRow(
                     title = "Animation Intensity",

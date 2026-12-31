@@ -240,7 +240,7 @@ fun LanguagesScreen(
                         )
                     }
                 }
-                IosSectionFooter("At least one language stays enabled. Use the globe key (🌐) on the keyboard to switch instantaneously between English and Bangla.")
+                IosSectionFooter("At least one language stays enabled. Long-press the Spacebar on the keyboard to switch instantaneously between English and Bangla.")
             }
 
             item {

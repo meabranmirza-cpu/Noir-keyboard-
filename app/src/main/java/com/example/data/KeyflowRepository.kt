@@ -41,6 +41,7 @@ class KeyflowRepository private constructor(context: Context) {
     suspend fun updateEnabledLanguages(languages: List<KeyboardLanguage>) = prefs.updateEnabledLanguages(languages)
     suspend fun updateActiveLanguage(language: KeyboardLanguage) = prefs.updateActiveLanguage(language)
     suspend fun setToggle(key: String, value: Boolean) = prefs.setBoolean(key, value)
+    suspend fun updateAnimationMode(mode: AnimationMode) = prefs.updateAnimationMode(mode)
     suspend fun updateHapticStrength(value: Float) = prefs.updateHapticStrength(value)
     suspend fun updateHeightScale(scale: Float) = prefs.updateHeightScale(scale)
     suspend fun updateOneHandedMode(mode: OneHandedMode) = prefs.updateOneHandedMode(mode)

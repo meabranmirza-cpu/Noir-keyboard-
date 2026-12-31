@@ -54,7 +54,8 @@ object EnglishLayouts {
         fieldType: InputFieldType,
         returnAction: ReturnAction,
         showEmojiKey: Boolean,
-        showGlobeKey: Boolean
+        showGlobeKey: Boolean = false,
+        passwordNumberRowEnabled: Boolean = true
     ): List<List<KeySpec>> {
         val upper = shiftState != ShiftState.OFF
         fun letter(ch: String): KeySpec {
@@ -62,6 +63,13 @@ object EnglishLayouts {
             val alts = letterAlternates[ch].orEmpty().map { if (upper) it.uppercase() else it }
             return KeySpec(id = "en_$ch", label = out, output = out, alternates = alts)
         }
+
+        val isPassword = fieldType == InputFieldType.PASSWORD || fieldType == InputFieldType.VISIBLE_PASSWORD
+        val pwdRow = if (isPassword && passwordNumberRowEnabled) {
+            listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0").map { d ->
+                KeySpec(id = "pwd_num_$d", label = d, output = d)
+            }
+        } else null
 
         val row1 = listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p").map(::letter)
         val row2 = listOf("a", "s", "d", "f", "g", "h", "j", "k", "l").map(::letter)
@@ -81,7 +89,11 @@ object EnglishLayouts {
             showGlobeKey = showGlobeKey
         )
 
-        return listOf(row1, row2, row3, row4)
+        return if (pwdRow != null) {
+            listOf(pwdRow, row1, row2, row3, row4)
+        } else {
+            listOf(row1, row2, row3, row4)
+        }
     }
 
     fun numbersRows(
@@ -222,59 +234,75 @@ object EnglishLayouts {
         leftSwitchTarget: String,
         spaceLabel: String,
         showEmojiKey: Boolean,
-        showGlobeKey: Boolean
+        @Suppress("UNUSED_PARAMETER") showGlobeKey: Boolean = false
     ): List<KeySpec> = buildList {
+        // Bottom row order: [123] [EMOJI] [SPACEBAR] [EXISTING RIGHT-SIDE KEYS]
+        // Language switching is strictly via Spacebar long press (no separate Globe key beside Spacebar).
         add(
             KeySpec(
                 id = "mode_left",
                 label = leftSwitchLabel,
                 type = KeyType.MODE_SWITCH,
                 targetMode = leftSwitchTarget,
-                weight = 1.22f,
+                weight = 1.24f,
                 isDarkKey = true
             )
         )
-        if (showGlobeKey) {
-            add(KeySpec(id = "globe", label = "", type = KeyType.GLOBE, weight = 0.88f, isDarkKey = true))
+        if (showEmojiKey) {
+            add(KeySpec(id = "emoji", label = "", type = KeyType.EMOJI, weight = 0.92f, isDarkKey = true))
         }
 
         when (fieldType) {
+            InputFieldType.PASSWORD, InputFieldType.VISIBLE_PASSWORD -> {
+                add(
+                    KeySpec(
+                        id = "space",
+                        label = spaceLabel,
+                        output = " ",
+                        type = KeyType.SPACE,
+                        weight = if (showEmojiKey) 3.45f else 4.25f
+                    )
+                )
+                add(
+                    KeySpec(
+                        id = "at_pwd",
+                        label = "@",
+                        output = "@",
+                        weight = 0.90f,
+                        alternates = listOf("#", "$", "%", "&", "*", "!", "?", "_", "-", "+", "=", ".")
+                    )
+                )
+            }
             InputFieldType.EMAIL -> {
-                add(KeySpec(id = "space", label = spaceLabel, output = " ", type = KeyType.SPACE, weight = if (showEmojiKey) 2.25f else 2.65f))
-                if (showEmojiKey) {
-                    add(KeySpec(id = "emoji", label = "", type = KeyType.EMOJI, weight = 0.88f, isDarkKey = true))
-                }
-                add(KeySpec(id = "at", label = "@", output = "@", weight = 0.80f))
-                add(KeySpec(id = "dot_email", label = ".", output = ".", weight = 0.80f, alternates = listOf(".com", ".org", ".net", ".edu")))
+                add(
+                    KeySpec(
+                        id = "space",
+                        label = spaceLabel,
+                        output = " ",
+                        type = KeyType.SPACE,
+                        weight = if (showEmojiKey) 2.65f else 3.40f
+                    )
+                )
+                add(KeySpec(id = "at", label = "@", output = "@", weight = 0.85f))
+                add(KeySpec(id = "dot_email", label = ".", output = ".", weight = 0.85f, alternates = listOf(".com", ".org", ".net", ".edu")))
             }
             InputFieldType.URL -> {
-                add(KeySpec(id = "dot_url", label = ".", output = ".", weight = 0.86f, alternates = listOf(".com", ".org", ".net", ".bd")))
-                add(KeySpec(id = "slash_url", label = "/", output = "/", weight = 0.78f, alternates = listOf(":", "https://", "www.", "-")))
+                add(KeySpec(id = "dot_url", label = ".", output = ".", weight = 0.92f, alternates = listOf(".com", ".org", ".net", ".bd")))
+                add(KeySpec(id = "slash_url", label = "/", output = "/", weight = 0.86f, alternates = listOf(":", "https://", "www.", "-")))
                 add(
                     KeySpec(
                         id = "dotcom",
                         label = ".com",
                         output = ".com",
                         type = KeyType.DOT_COM,
-                        weight = 1.35f,
+                        weight = if (showEmojiKey) 1.55f else 2.0f,
                         alternates = listOf(".org", ".net", ".edu", ".bd", ".io")
                     )
                 )
-                if (showEmojiKey) {
-                    add(KeySpec(id = "emoji", label = "", type = KeyType.EMOJI, weight = 0.88f, isDarkKey = true))
-                }
             }
             else -> {
-                val spaceWeight = when {
-                    showGlobeKey && showEmojiKey -> 3.95f
-                    showEmojiKey -> 4.55f
-                    showGlobeKey -> 4.45f
-                    else -> 5.2f
-                }
+                val spaceWeight = if (showEmojiKey) 4.45f else 5.2f
                 add(KeySpec(id = "space", label = spaceLabel, output = " ", type = KeyType.SPACE, weight = spaceWeight))
-                if (showEmojiKey) {
-                    add(KeySpec(id = "emoji", label = "", type = KeyType.EMOJI, weight = 0.92f, isDarkKey = true))
-                }
             }
         }
 

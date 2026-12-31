@@ -138,6 +138,17 @@ enum class ReturnAction(val label: String, val isPrimaryBlue: Boolean) {
     NEW_LINE("return", false)
 }
 
+enum class AnimationMode(
+    val label: String,
+    val shortLabel: String,
+    val description: String
+) {
+    ANIMATION_BOOST("Animation Boost", "Boost", "Maximum rich spring choreography across every key, popup, and panel"),
+    BALANCED("Balanced", "Balanced", "Smooth polished motion tuned for everyday responsiveness"),
+    LIGHTWEIGHT("Lightweight", "Light", "Minimal ultra-snappy transitions for maximum speed"),
+    REDUCE_MOTION("Reduce Motion", "Off", "Disable nonessential animations for accessibility")
+}
+
 data class KeyboardSettings(
     // Appearance & Liquid Glass
     val appearanceMode: AppearanceMode = AppearanceMode.AUTOMATIC,
@@ -155,7 +166,8 @@ data class KeyboardSettings(
     val glassShadowDepth: Float = 0.58f,
     val glassHighlightIntensity: Float = 0.72f,
     val cornerRadiusDp: Float = 7.0f,
-    val animationIntensity: Float = 0.85f,
+    val animationIntensity: Float = 0.95f,
+    val animationMode: AnimationMode = AnimationMode.ANIMATION_BOOST,
     // Accessibility
     val reduceTransparency: Boolean = false,
     val reduceMotion: Boolean = false,
@@ -181,6 +193,7 @@ data class KeyboardSettings(
     val personalizedLearningEnabled: Boolean = true,
     val characterPreviewEnabled: Boolean = true,
     val longPressAlternatesEnabled: Boolean = true,
+    val passwordNumberRowEnabled: Boolean = true,
     // Layout
     val keyboardHeightScale: Float = 1.0f, // 0.85f .. 1.25f
     val oneHandedMode: OneHandedMode = OneHandedMode.OFF,

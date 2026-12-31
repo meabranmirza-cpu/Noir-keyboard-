@@ -1,8 +1,12 @@
 package com.example.ime.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -44,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -188,7 +193,15 @@ fun EmojiPanel(
             AnimatedContent(
                 targetState = Triple(selectedCategory, searchQuery.isNotBlank(), displayedItems),
                 transitionSpec = {
-                    fadeIn(motion.layoutTween()) togetherWith fadeOut(motion.layoutTween())
+                    if (!motion.isActive || motion.isLightweight) {
+                        fadeIn(motion.layoutTween()) togetherWith fadeOut(motion.layoutTween())
+                    } else {
+                        val dir = if (targetState.first.ordinal >= initialState.first.ordinal) 1 else -1
+                        (fadeIn(motion.layoutTween()) +
+                            slideInHorizontally(motion.layoutTween()) { (it / 10) * dir } +
+                            scaleIn(motion.layoutTween(), initialScale = if (motion.isBoost) 0.96f else 0.985f))
+                            .togetherWith(fadeOut(motion.layoutTween()))
+                    }
                 },
                 label = "emoji_grid_switch"
             ) { (cat, isSearching, itemsList) ->
@@ -351,11 +364,25 @@ fun EmojiPanel(
             ) {
                 items(EmojiCategory.entries) { cat ->
                     val active = cat == selectedCategory && searchQuery.isBlank()
+                    val pillBg by animateColorAsState(
+                        targetValue = if (active) colors.chipBg else Color.Transparent,
+                        animationSpec = motion.keySpring(),
+                        label = "emoji_cat_bg"
+                    )
+                    val catScale by animateFloatAsState(
+                        targetValue = if (active && motion.isActive) (if (motion.isBoost) 1.14f else 1.06f) else 1f,
+                        animationSpec = motion.panelSpring(),
+                        label = "emoji_cat_scale"
+                    )
                     Box(
                         modifier = Modifier
                             .size(34.dp)
+                            .graphicsLayer {
+                                scaleX = catScale
+                                scaleY = catScale
+                            }
                             .clip(RoundedCornerShape(17.dp))
-                            .background(if (active) colors.chipBg else Color.Transparent)
+                            .background(pillBg)
                             .clickable {
                                 searchQuery = ""
                                 selectedCategory = cat

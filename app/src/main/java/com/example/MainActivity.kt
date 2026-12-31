@@ -186,7 +186,7 @@ private fun KeyflowCompanionApp(
             }
         }
     ) { innerPadding ->
-        val motion = remember(settings.reduceMotion, settings.animationIntensity) {
+        val motion = remember(settings.animationMode, settings.reduceMotion, settings.animationIntensity) {
             KeyboardMotionSpec.from(settings)
         }
         Box(modifier = Modifier.fillMaxSize().padding(if (isTopLevel) innerPadding else PaddingValues())) {
@@ -256,6 +256,7 @@ private fun KeyflowCompanionApp(
                         replacementCount = replacements.size,
                         clipboardCount = clipboardItems.size,
                         onSetToggle = vm::setToggle,
+                        onSetAnimationMode = vm::setAnimationMode,
                         onSetFloat = vm::setFloat,
                         onSetHapticStrength = vm::setHapticStrength,
                         onSetHeightScale = vm::setHeightScale,

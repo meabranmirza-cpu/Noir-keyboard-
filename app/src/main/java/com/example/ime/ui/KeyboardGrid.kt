@@ -133,6 +133,7 @@ fun KeyboardGrid(
     keyHeight: Dp,
     rowSpacing: Dp,
     isIndentedSecondRow: Boolean,
+    indentedRowIndex: Int = if (isIndentedSecondRow) 1 else -1,
     isNumberPad: Boolean = false,
     isSplitTablet: Boolean = false,
     popupState: FastKeyPopupState? = null,
@@ -166,6 +167,7 @@ fun KeyboardGrid(
     )
     val currentLongPressEnabled by rememberUpdatedState(longPressAlternatesEnabled)
     val currentCharPreviewEnabled by rememberUpdatedState(characterPreviewEnabled && !isNumberPad)
+    val currentMotion by rememberUpdatedState(motion)
 
     // Pre-indexed key metadata (rebuilt only when rows change, zero allocation per touch event)
     val keyLookup = remember(rows) {
@@ -215,16 +217,16 @@ fun KeyboardGrid(
     val alphaZoneBottomPx = with(density) { ((keyHeight * 3) + (rowSpacing * 2) + 8.dp).toPx() }
     val gridPadHPx = with(density) { 3.dp.toPx() }
     val gridPadVPx = with(density) { 4.dp.toPx() }
-    val previewWidthDp = 54.dp
-    val previewHeightDp = 52.dp
+    val previewWidthDp = 56.dp
+    val previewHeightDp = 54.dp
     val previewWidthPx = with(density) { previewWidthDp.toPx() }
     val previewHeightPx = with(density) { previewHeightDp.toPx() }
     val previewGapPx = with(density) { 8.dp.toPx() }
     val previewEdgeMarginPx = with(density) { 4.dp.toPx() }
+    val previewLiftPx = with(density) { 7.dp.toPx() }
 
     val currentPopupState by rememberUpdatedState(popupState)
     val currentSurfaceCoords by rememberUpdatedState(surfaceCoordsProvider)
-    val currentMotionActive by rememberUpdatedState(motion.isActive)
 
     fun showFastPopup(entry: KeyLayoutEntry, ptrId: PointerId) {
         val ps = currentPopupState ?: return
@@ -234,15 +236,20 @@ fun KeyboardGrid(
         val gCoords = gridCoordinates
         val sCoords = currentSurfaceCoords()
         val rawX = entry.bounds.center.x - (previewWidthPx / 2f)
-        val clampedX = rawX.coerceIn(
+        val clampedGridX = rawX.coerceIn(
             previewEdgeMarginPx,
             (gridWidthPx - previewWidthPx - previewEdgeMarginPx).coerceAtLeast(previewEdgeMarginPx)
         )
         val rawY = entry.bounds.top - previewHeightPx - previewGapPx
         val finalPos = if (gCoords != null && sCoords != null && gCoords.isAttached && sCoords.isAttached) {
-            sCoords.localPositionOf(gCoords, Offset(clampedX, rawY))
+            val local = sCoords.localPositionOf(gCoords, Offset(clampedGridX, rawY))
+            val maxX = (sCoords.size.width - previewWidthPx - previewEdgeMarginPx).coerceAtLeast(previewEdgeMarginPx)
+            Offset(
+                x = local.x.coerceIn(previewEdgeMarginPx, maxX),
+                y = local.y.coerceAtLeast(previewEdgeMarginPx)
+            )
         } else {
-            Offset(clampedX, rawY)
+            Offset(clampedGridX, rawY.coerceAtLeast(previewEdgeMarginPx))
         }
         previewPointerId = ptrId
         ps.show(
@@ -252,14 +259,15 @@ fun KeyboardGrid(
             bangla = currentLanguage == KeyboardLanguage.BANGLA && freshKey.type == KeyType.CHAR,
             xPx = finalPos.x,
             yPx = finalPos.y,
-            motionActive = currentMotionActive
+            liftDistancePx = previewLiftPx,
+            motion = currentMotion
         )
     }
 
     fun hideFastPopup(ptrId: PointerId, keyId: String? = null) {
         if (previewPointerId == ptrId) {
             previewPointerId = null
-            currentPopupState?.hide(scope, keyId, currentMotionActive)
+            currentPopupState?.hide(scope, keyId, currentMotion)
         }
     }
 
@@ -695,14 +703,20 @@ fun KeyboardGrid(
             verticalArrangement = Arrangement.spacedBy(rowSpacing)
         ) {
             rows.forEachIndexed { rowIndex, row ->
+                val rowGap = when {
+                    isNumberPad -> 6.dp
+                    row.size >= 12 -> 3.dp
+                    row.size >= 11 -> 3.5.dp
+                    else -> 5.5.dp
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(keyHeight),
-                    horizontalArrangement = Arrangement.spacedBy(if (isNumberPad) 6.dp else 5.5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(rowGap),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (isIndentedSecondRow && rowIndex == 1 && row.size == 9) {
+                    if (indentedRowIndex >= 0 && rowIndex == indentedRowIndex && row.size == 9) {
                         Spacer(modifier = Modifier.weight(0.48f))
                     }
 
@@ -744,7 +758,7 @@ fun KeyboardGrid(
                         )
                     }
 
-                    if (isIndentedSecondRow && rowIndex == 1 && row.size == 9) {
+                    if (indentedRowIndex >= 0 && rowIndex == indentedRowIndex && row.size == 9) {
                         Spacer(modifier = Modifier.weight(0.48f))
                     }
                 }
@@ -830,9 +844,9 @@ fun KeyboardGrid(
             ).roundToInt()
             val popupY = (spEntry.bounds.top - popupHeightPx - with(density) { 12.dp.toPx() }).roundToInt()
 
-            val popScale = remember { Animatable(if (motion.isActive) 0.90f else 1f) }
+            val popScale = remember { Animatable(if (motion.isActive) 0.86f else 1f) }
             LaunchedEffect(Unit) {
-                if (motion.isActive) popScale.animateTo(1f, motion.popupSpring()) else popScale.snapTo(1f)
+                if (motion.isActive) popScale.animateTo(1f, motion.panelSpring()) else popScale.snapTo(1f)
             }
 
             Popup(
@@ -937,29 +951,27 @@ private fun IosKeyVisual(
         key.isDarkKey -> if (isPressed) colors.specialKeyPressedBg else colors.specialKeyBg
         else -> if (isPressed) colors.keyPressedBg else colors.keyBg
     }
+    val keyAnimSpec = motion.keySpringFor<Color>(key)
+    val floatAnimSpec = motion.keySpringFor<Float>(key)
+    val dpAnimSpec = motion.keySpringFor<Dp>(key)
     val bgColor by animateColorAsState(
         targetValue = targetBg,
-        animationSpec = motion.keySpring(),
+        animationSpec = keyAnimSpec,
         label = "key_bg"
     )
     val pressScale by animateFloatAsState(
-        targetValue = when {
-            !isPressed -> 1f
-            key.type == KeyType.SPACE -> 0.985f
-            key.type != KeyType.CHAR -> 0.935f
-            else -> 0.962f
-        },
-        animationSpec = motion.keySpring(),
+        targetValue = if (isPressed) motion.pressedScaleFor(key) else 1f,
+        animationSpec = floatAnimSpec,
         label = "key_scale"
     )
     val pressDipPx by animateFloatAsState(
-        targetValue = if (isPressed && motion.isActive) with(density) { 1.1.dp.toPx() } else 0f,
-        animationSpec = motion.keySpring(),
+        targetValue = if (isPressed) with(density) { motion.pressedDipDpFor(key).dp.toPx() } else 0f,
+        animationSpec = floatAnimSpec,
         label = "key_dip"
     )
     val lipCompression by animateDpAsState(
         targetValue = if (isPressed) 0.35.dp else 1.5.dp,
-        animationSpec = motion.keySpring(),
+        animationSpec = dpAnimSpec,
         label = "key_lip"
     )
 
@@ -1130,11 +1142,11 @@ private fun IosKeyVisual(
                         fontFamily = fontFamily,
                         fontSize = when {
                             isNumberPad -> 24.sp
-                            language == KeyboardLanguage.BANGLA -> 20.sp
+                            language == KeyboardLanguage.BANGLA -> 18.5.sp
                             isLower -> 23.sp
                             else -> 22.sp
                         },
-                        fontWeight = if (language == KeyboardLanguage.BANGLA) FontWeight.Medium else FontWeight.Bold,
+                        fontWeight = if (language == KeyboardLanguage.BANGLA) FontWeight.SemiBold else FontWeight.Bold,
                         modifier = Modifier.offset(y = if (isLower) (-1).dp else 0.dp)
                     )
                 }

@@ -2,8 +2,10 @@ package com.example.ime.ui
 
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -34,7 +36,6 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Keyboard
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.HorizontalDivider
@@ -53,6 +54,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
@@ -129,7 +131,7 @@ fun KeyboardSurface(
     val rawColors = remember(glass) {
         resolveKeyboardColors(glass)
     }
-    val motion = remember(state.settings.reduceMotion, state.settings.animationIntensity) {
+    val motion = remember(state.settings.animationMode, state.settings.reduceMotion, state.settings.animationIntensity) {
         KeyboardMotionSpec.from(state.settings)
     }
     val colors = rememberAnimatedKeyboardColors(rawColors, motion)
@@ -150,8 +152,11 @@ fun KeyboardSurface(
     val rowSpacing = if (isLandscape) 6.dp else 10.dp
     val panelHeight = (keyHeight * 4) + (rowSpacing * 3) + 12.dp
 
-    val showGlobeKey = state.settings.enabledLanguages.size > 1
+    val showGlobeKey = false
     val showEmojiKey = state.settings.showEmojiKey
+    val isPasswordField = state.editorContext.fieldType == InputFieldType.PASSWORD ||
+        state.editorContext.fieldType == InputFieldType.VISIBLE_PASSWORD
+    val hasPasswordNumberRow = isPasswordField && state.settings.passwordNumberRowEnabled
 
     val fastPopupState = remember { FastKeyPopupState() }
     var surfaceCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -292,11 +297,17 @@ fun KeyboardSurface(
                             state.banglaLayer
                         ),
                         transitionSpec = {
-                            if (motion.reduceMotion) {
-                                fadeIn(motion.layoutTween()) togetherWith fadeOut(motion.layoutTween())
-                            } else {
-                                (fadeIn(motion.layoutTween()) + slideInVertically(motion.layoutTween()) { it / 16 })
-                                    .togetherWith(fadeOut(motion.layoutTween()))
+                            when {
+                                !motion.isActive || motion.isLightweight ->
+                                    fadeIn(motion.layoutTween()) togetherWith fadeOut(motion.layoutTween())
+                                motion.isBoost ->
+                                    (fadeIn(motion.layoutTween()) +
+                                        slideInVertically(motion.layoutTween()) { it / 12 } +
+                                        scaleIn(motion.layoutTween(), initialScale = 0.965f))
+                                        .togetherWith(fadeOut(motion.layoutTween()))
+                                else ->
+                                    (fadeIn(motion.layoutTween()) + slideInVertically(motion.layoutTween()) { it / 16 })
+                                        .togetherWith(fadeOut(motion.layoutTween()))
                             }
                         },
                         label = "keyboard_layout_switch"
@@ -320,6 +331,7 @@ fun KeyboardSurface(
 
                             KeyboardLayoutMode.CLIPBOARD -> ClipboardPanel(
                                 colors = colors,
+                                motion = motion,
                                 items = state.clipboardItems,
                                 isEnabled = state.settings.clipboardHistoryEnabled,
                                 isPasswordField = state.editorContext.isPasswordOrSensitive,
@@ -474,7 +486,8 @@ fun KeyboardSurface(
                                     state.shiftState,
                                     state.editorContext,
                                     showEmojiKey,
-                                    showGlobeKey
+                                    showGlobeKey,
+                                    hasPasswordNumberRow
                                 ) {
                                     if (language == KeyboardLanguage.BANGLA) {
                                         BanglaLayouts.alphaRows(
@@ -482,7 +495,8 @@ fun KeyboardSurface(
                                             state.editorContext.fieldType,
                                             state.editorContext.returnAction,
                                             showEmojiKey,
-                                            showGlobeKey
+                                            showGlobeKey,
+                                            passwordNumberRowEnabled = hasPasswordNumberRow
                                         )
                                     } else {
                                         EnglishLayouts.alphaRows(
@@ -490,9 +504,17 @@ fun KeyboardSurface(
                                             state.editorContext.fieldType,
                                             state.editorContext.returnAction,
                                             showEmojiKey,
-                                            showGlobeKey
+                                            showGlobeKey,
+                                            passwordNumberRowEnabled = hasPasswordNumberRow
                                         )
                                     }
+                                }
+                                val alphaKeyHeight = if (rows.size >= 5) keyHeight * 0.88f else keyHeight
+                                val alphaRowSpacing = if (rows.size >= 5) rowSpacing * 0.72f else rowSpacing
+                                val indentRowIdx = when {
+                                    language != KeyboardLanguage.ENGLISH || isSplit -> -1
+                                    rows.size >= 5 -> 2
+                                    else -> 1
                                 }
                                 KeyboardGrid(
                                     rows = rows,
@@ -505,10 +527,11 @@ fun KeyboardSurface(
                                     banglaShifted = bnLayer == BanglaLayer.SHIFTED,
                                     characterPreviewEnabled = state.settings.characterPreviewEnabled,
                                     longPressAlternatesEnabled = state.settings.longPressAlternatesEnabled,
-                                    swipeTypingEnabled = state.settings.swipeTypingEnabled,
-                                    keyHeight = keyHeight,
-                                    rowSpacing = rowSpacing,
-                                    isIndentedSecondRow = language == KeyboardLanguage.ENGLISH && !isSplit,
+                                    swipeTypingEnabled = state.settings.swipeTypingEnabled && !isPasswordField,
+                                    keyHeight = alphaKeyHeight,
+                                    rowSpacing = alphaRowSpacing,
+                                    isIndentedSecondRow = indentRowIdx == 1,
+                                    indentedRowIndex = indentRowIdx,
                                     isSplitTablet = isSplit,
                                     popupState = fastPopupState,
                                     surfaceCoordsProvider = { surfaceCoordinates },
@@ -537,71 +560,62 @@ fun KeyboardSurface(
                 }
             }
 
-            // Minimal Pearl bottom utility strip (Globe left, compact Clipboard, Mic right)
+            // Minimal Pearl bottom utility strip (Clipboard left, Mic right; language switching via Spacebar long press only)
             if (state.layoutMode != KeyboardLayoutMode.EMOJI) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .height(42.dp)
                         .padding(horizontal = 20.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    if (state.settings.clipboardHistoryEnabled && !state.editorContext.isPasswordOrSensitive) {
+                        val isClipOpen = state.layoutMode == KeyboardLayoutMode.CLIPBOARD
+                        val clipScale by animateFloatAsState(
+                            targetValue = if (isClipOpen && motion.isActive) 1.10f else 1f,
+                            animationSpec = motion.keySpring(),
+                            label = "util_clip_scale"
+                        )
                         Box(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .size(40.dp)
+                                .graphicsLayer {
+                                    scaleX = clipScale
+                                    scaleY = clipScale
+                                }
                                 .clip(RoundedCornerShape(20.dp))
-                                .clickable(onClick = {
-                                    if (state.settings.enabledLanguages.size > 1) {
-                                        onKeyPress(KeySpec("globe_util", "", type = KeyType.GLOBE, isDarkKey = true))
-                                    } else {
-                                        onSwitchLanguageLongPress()
-                                    }
-                                })
-                                .testTag("bottom_globe_button"),
+                                .clickable(onClick = onToggleClipboard)
+                                .testTag("toolbar_clipboard_button"),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Language,
-                                contentDescription = "Switch language",
-                                tint = colors.keyText.copy(alpha = 0.88f),
-                                modifier = Modifier.size(23.dp)
+                                imageVector = Icons.Outlined.ContentPaste,
+                                contentDescription = "Clipboard",
+                                tint = if (isClipOpen) colors.accent else colors.keyText.copy(alpha = 0.78f),
+                                modifier = Modifier.size(21.dp)
                             )
                         }
-                        if (state.settings.clipboardHistoryEnabled && !state.editorContext.isPasswordOrSensitive) {
-                            Box(
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(19.dp))
-                                    .clickable(onClick = onToggleClipboard)
-                                    .testTag("toolbar_clipboard_button"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.ContentPaste,
-                                    contentDescription = "Clipboard",
-                                    tint = if (state.layoutMode == KeyboardLayoutMode.CLIPBOARD) {
-                                        colors.accent
-                                    } else {
-                                        colors.keyText.copy(alpha = 0.70f)
-                                    },
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                        }
+                    } else {
+                        Spacer(modifier = Modifier.size(40.dp))
                     }
 
                     if (state.settings.voiceTypingEnabled && !state.editorContext.isPasswordOrSensitive) {
+                        val isListening = state.voiceState is com.example.ime.VoiceState.Listening
+                        val micScale by animateFloatAsState(
+                            targetValue = if (isListening && motion.isActive) 1.12f else 1f,
+                            animationSpec = motion.keySpring(),
+                            label = "util_mic_scale"
+                        )
                         Box(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .size(40.dp)
+                                .graphicsLayer {
+                                    scaleX = micScale
+                                    scaleY = micScale
+                                }
                                 .clip(RoundedCornerShape(20.dp))
                                 .clickable(onClick = onVoiceClick)
                                 .testTag("bottom_mic_button"),
@@ -610,7 +624,7 @@ fun KeyboardSurface(
                             Icon(
                                 imageVector = Icons.Outlined.Mic,
                                 contentDescription = "Voice typing",
-                                tint = colors.keyText.copy(alpha = 0.88f),
+                                tint = if (isListening) colors.accent else colors.keyText.copy(alpha = 0.88f),
                                 modifier = Modifier.size(23.dp)
                             )
                         }

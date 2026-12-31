@@ -5,51 +5,106 @@ import com.example.data.InputFieldType
 import com.example.data.ReturnAction
 
 /**
- * Structured native Bengali Unicode keyboard layout inspired by standard iOS-style key sizing
- * and Bengali mobile ergonomics (consonants, vowel signs/kars, independent vowels, hasanta conjunct key,
- * Bengali digits and dari punctuation).
+ * Structured native Bengali Unicode keyboard layout following the Probhat (প্রভাত) alphabet
+ * arrangement: 3 alphabet rows (12, 9, and 9 keys) with exact shifted counterparts, smart
+ * conjunct alternates, optional password 0-9 row, and clean NOIR Keyboard key sizing.
  */
 object BanglaLayouts {
 
     private val primaryAlternates = mapOf(
-        "া" to listOf("আ"),
-        "ি" to listOf("ই"),
-        "ী" to listOf("ঈ"),
-        "ু" to listOf("উ"),
+        // Row 1
+        "দ" to (BanglaConjunctEngine.commonConjuncts["দ"].orEmpty() + listOf("ধ")),
         "ূ" to listOf("ঊ"),
-        "ে" to listOf("এ", "ৈ", "ঐ"),
-        "ো" to listOf("ও", "ৌ", "ঔ"),
-        "ত" to listOf("ৎ", "ত্ত", "ত্র", "ত্ব", "ত্ম"),
-        "ন" to listOf("ণ", "ন্ত", "ন্দ", "ন্ধ", "ন্ন"),
-        "স" to listOf("শ", "ষ", "স্ত", "স্থ", "স্প", "স্ক"),
-        "ড" to listOf("ড়", "ঢ", "ঢ়", "ড্ড"),
-        "য" to listOf("য়", "্য"),
-        "র" to listOf("ঋ", "ৃ", "্র", "র্ক", "র্ম"),
-        "ক" to BanglaConjunctEngine.commonConjuncts["ক"].orEmpty(),
-        "গ" to BanglaConjunctEngine.commonConjuncts["গ"].orEmpty(),
-        "জ" to BanglaConjunctEngine.commonConjuncts["জ"].orEmpty(),
-        "দ" to BanglaConjunctEngine.commonConjuncts["দ"].orEmpty(),
-        "প" to BanglaConjunctEngine.commonConjuncts["প"].orEmpty(),
-        "ব" to BanglaConjunctEngine.commonConjuncts["ব"].orEmpty(),
-        "ম" to BanglaConjunctEngine.commonConjuncts["ম"].orEmpty(),
-        "ল" to BanglaConjunctEngine.commonConjuncts["ল"].orEmpty(),
-        "হ" to BanglaConjunctEngine.commonConjuncts["হ"].orEmpty(),
+        "ী" to listOf("ঈ"),
+        "র" to (listOf("ড়") + BanglaConjunctEngine.commonConjuncts["র"].orEmpty() + listOf("ৃ")),
+        "ট" to (listOf("ঠ") + BanglaConjunctEngine.commonConjuncts["ট"].orEmpty()),
+        "এ" to listOf("ঐ", "ে", "ৈ"),
+        "ু" to listOf("উ"),
+        "ি" to listOf("ই"),
+        "ও" to listOf("ঔ", "ো", "ৌ"),
+        "প" to (listOf("ফ") + BanglaConjunctEngine.commonConjuncts["প"].orEmpty()),
+        "ে" to listOf("ৈ", "এ", "ঐ"),
+        "ো" to listOf("ৌ", "ও", "ঔ"),
+        // Row 2
+        "া" to listOf("অ", "আ"),
+        "স" to (listOf("ষ", "শ") + BanglaConjunctEngine.commonConjuncts["স"].orEmpty()),
+        "ড" to (listOf("ঢ", "ড়", "ঢ়") + BanglaConjunctEngine.commonConjuncts["ড"].orEmpty()),
+        "ত" to (listOf("থ", "ৎ") + BanglaConjunctEngine.commonConjuncts["ত"].orEmpty()),
+        "গ" to (listOf("ঘ") + BanglaConjunctEngine.commonConjuncts["গ"].orEmpty()),
+        "হ" to (listOf("ঃ") + BanglaConjunctEngine.commonConjuncts["হ"].orEmpty()),
+        "জ" to (listOf("ঝ") + BanglaConjunctEngine.commonConjuncts["জ"].orEmpty()),
+        "ক" to (listOf("খ") + BanglaConjunctEngine.commonConjuncts["ক"].orEmpty()),
+        "ল" to (listOf("ং") + BanglaConjunctEngine.commonConjuncts["ল"].orEmpty()),
+        // Row 3
+        "য়" to listOf("য", "্য"),
+        "শ" to (listOf("ঢ়", "ষ") + BanglaConjunctEngine.commonConjuncts["শ"].orEmpty()),
+        "চ" to (listOf("ছ", "ঞ") + BanglaConjunctEngine.commonConjuncts["চ"].orEmpty()),
+        "আ" to listOf("ঋ", "া"),
+        "ব" to (listOf("ভ") + BanglaConjunctEngine.commonConjuncts["ব"].orEmpty()),
+        "ন" to (listOf("ণ", "ঞ") + BanglaConjunctEngine.commonConjuncts["ন"].orEmpty()),
+        "ম" to (listOf("ঙ") + BanglaConjunctEngine.commonConjuncts["ম"].orEmpty()),
+        "ৃ" to listOf("ৎ", "ঞ", "ঋ"),
+        "্" to listOf("ঁ", "ৎ", "্র", "্য", "র্", "ঃ"),
+        // Punctuation
         "।" to listOf(".", "!", "?", ",")
     )
+
+    private val shiftedAlternates = mapOf(
+        "ধ" to BanglaConjunctEngine.commonConjuncts["দ"].orEmpty(),
+        "ড়" to listOf("র", "ঢ়"),
+        "ঠ" to listOf("ট"),
+        "ঐ" to listOf("এ", "ৈ"),
+        "ঔ" to listOf("ও", "ৌ"),
+        "ফ" to listOf("প"),
+        "অ" to listOf("আ", "া"),
+        "ষ" to BanglaConjunctEngine.commonConjuncts["ষ"].orEmpty(),
+        "ঢ" to listOf("ড", "ঢ়"),
+        "থ" to listOf("ত", "ৎ"),
+        "ঘ" to listOf("গ"),
+        "ঝ" to listOf("জ"),
+        "খ" to BanglaConjunctEngine.commonConjuncts["খ"].orEmpty(),
+        "ং" to listOf("ঃ", "ঁ"),
+        "য" to listOf("্য", "য়"),
+        "ঢ়" to listOf("ড়", "শ"),
+        "ছ" to listOf("চ", "ঞ"),
+        "ঋ" to listOf("ৃ", "আ"),
+        "ভ" to listOf("ব"),
+        "ণ" to (listOf("ন", "ঞ") + BanglaConjunctEngine.commonConjuncts["ণ"].orEmpty()),
+        "ঙ" to BanglaConjunctEngine.commonConjuncts["ঙ"].orEmpty(),
+        "ৎ" to listOf("ত", "ঞ", "ৃ"),
+        "ঁ" to listOf("্", "ৎ", "ৗ")
+    )
+
+    // Exact Probhat alphabet arrangement matching reference image (Rows 1: 12, 2: 9, 3: 9)
+    private val primaryRow1 = listOf("দ", "ূ", "ী", "র", "ট", "এ", "ু", "ি", "ও", "প", "ে", "ো")
+    private val primaryRow2 = listOf("া", "স", "ড", "ত", "গ", "হ", "জ", "ক", "ল")
+    private val primaryRow3 = listOf("য়", "শ", "চ", "আ", "ব", "ন", "ম", "ৃ", "্")
+
+    private val shiftedRow1 = listOf("ধ", "ঊ", "ঈ", "ড়", "ঠ", "ঐ", "উ", "ই", "ঔ", "ফ", "ৈ", "ৌ")
+    private val shiftedRow2 = listOf("অ", "ষ", "ঢ", "থ", "ঘ", "ঃ", "ঝ", "খ", "ং")
+    private val shiftedRow3 = listOf("য", "ঢ়", "ছ", "ঋ", "ভ", "ণ", "ঙ", "ৎ", "ঁ")
 
     fun alphaRows(
         layer: BanglaLayer,
         fieldType: InputFieldType,
         returnAction: ReturnAction,
         showEmojiKey: Boolean,
-        showGlobeKey: Boolean
+        showGlobeKey: Boolean = false,
+        passwordNumberRowEnabled: Boolean = true
     ): List<List<KeySpec>> {
-        return if (layer == BanglaLayer.PRIMARY) {
-            val row1 = listOf("া", "ি", "ু", "ে", "ো", "ক", "গ", "চ", "জ", "ট").map { ch ->
+        val isPassword = fieldType == InputFieldType.PASSWORD || fieldType == InputFieldType.VISIBLE_PASSWORD
+        val pwdRow = if (isPassword && passwordNumberRowEnabled) {
+            listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0").map { d ->
+                KeySpec(id = "pwd_num_$d", label = d, output = d)
+            }
+        } else null
+
+        val rows = if (layer == BanglaLayer.PRIMARY) {
+            val row1 = primaryRow1.map { ch ->
                 KeySpec("bn_$ch", ch, ch, alternates = primaryAlternates[ch].orEmpty())
             }
-            val row2 = listOf("ত", "দ", "ন", "প", "ব", "ম", "য", "র", "ল", "স").map { ch ->
-                KeySpec("bn2_$ch", ch, ch, alternates = primaryAlternates[ch].orEmpty())
+            val row2 = primaryRow2.map { ch ->
+                KeySpec("bn_$ch", ch, ch, alternates = primaryAlternates[ch].orEmpty())
             }
             val row3 = buildList {
                 add(
@@ -57,26 +112,26 @@ object BanglaLayouts {
                         id = "bn_shift",
                         label = "⇧",
                         type = KeyType.BANGLA_LAYER_SWITCH,
-                        weight = 1.32f,
+                        weight = 1.28f,
                         isDarkKey = true
                     )
                 )
                 addAll(
-                    listOf("হ", "শ", "ষ", "ণ", "ড়", "ং", "্").map { ch ->
+                    primaryRow3.map { ch ->
                         if (ch == "্") {
                             KeySpec(
                                 id = "bn_hasanta",
                                 label = "্",
                                 output = BanglaConjunctEngine.HASANTA.toString(),
                                 type = KeyType.BANGLA_HASANTA,
-                                alternates = listOf("্র", "্য", "র্", "ঁ", "ঃ")
+                                alternates = primaryAlternates[ch].orEmpty()
                             )
                         } else {
-                            KeySpec("bn3_$ch", ch, ch, alternates = primaryAlternates[ch].orEmpty())
+                            KeySpec("bn_$ch", ch, ch, alternates = primaryAlternates[ch].orEmpty())
                         }
                     }
                 )
-                add(KeySpec(id = "backspace", label = "", type = KeyType.BACKSPACE, weight = 1.32f, isDarkKey = true))
+                add(KeySpec(id = "backspace", label = "", type = KeyType.BACKSPACE, weight = 1.28f, isDarkKey = true))
             }
             val row4 = EnglishLayouts.bottomRow(
                 fieldType = fieldType,
@@ -89,12 +144,11 @@ object BanglaLayouts {
             )
             listOf(row1, row2, row3, row4)
         } else {
-            // Shifted Bangla layer: aspirated consonants + independent vowels + extra signs
-            val row1 = listOf("অ", "আ", "ই", "ঈ", "উ", "ঊ", "ঋ", "এ", "ঐ", "ও").map { ch ->
-                KeySpec("bns1_$ch", ch, ch, alternates = if (ch == "ও") listOf("ঔ") else emptyList())
+            val row1 = shiftedRow1.map { ch ->
+                KeySpec("bns_$ch", ch, ch, alternates = shiftedAlternates[ch].orEmpty())
             }
-            val row2 = listOf("খ", "ঘ", "ঙ", "ছ", "ঝ", "ঞ", "ঠ", "ঢ", "থ", "ধ").map { ch ->
-                KeySpec("bns2_$ch", ch, ch)
+            val row2 = shiftedRow2.map { ch ->
+                KeySpec("bns_$ch", ch, ch, alternates = shiftedAlternates[ch].orEmpty())
             }
             val row3 = buildList {
                 add(
@@ -102,16 +156,16 @@ object BanglaLayouts {
                         id = "bn_shift_back",
                         label = "⇧",
                         type = KeyType.BANGLA_LAYER_SWITCH,
-                        weight = 1.32f,
+                        weight = 1.28f,
                         isDarkKey = true
                     )
                 )
                 addAll(
-                    listOf("ফ", "ভ", "ঢ়", "য়", "ৎ", "ঁ", "ঃ").map { ch ->
-                        KeySpec("bns3_$ch", ch, ch, alternates = if (ch == "ঁ") listOf("ী", "ূ", "ৃ", "ৈ", "ৌ", "ঔ") else emptyList())
+                    shiftedRow3.map { ch ->
+                        KeySpec("bns_$ch", ch, ch, alternates = shiftedAlternates[ch].orEmpty())
                     }
                 )
-                add(KeySpec(id = "backspace", label = "", type = KeyType.BACKSPACE, weight = 1.32f, isDarkKey = true))
+                add(KeySpec(id = "backspace", label = "", type = KeyType.BACKSPACE, weight = 1.28f, isDarkKey = true))
             }
             val row4 = EnglishLayouts.bottomRow(
                 fieldType = fieldType,
@@ -124,13 +178,15 @@ object BanglaLayouts {
             )
             listOf(row1, row2, row3, row4)
         }
+
+        return if (pwdRow != null) listOf(pwdRow) + rows else rows
     }
 
     fun numbersRows(
         fieldType: InputFieldType,
         returnAction: ReturnAction,
         showEmojiKey: Boolean,
-        showGlobeKey: Boolean
+        showGlobeKey: Boolean = false
     ): List<List<KeySpec>> {
         val row1 = listOf("১", "২", "৩", "৪", "৫", "৬", "৭", "৮", "৯", "০").mapIndexed { idx, bnDigit ->
             val ascii = ((idx + 1) % 10).toString()

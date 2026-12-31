@@ -186,6 +186,10 @@ class KeyflowViewModel(application: Application) : AndroidViewModel(application)
         repo.setToggle(key, value)
     }
 
+    fun setAnimationMode(mode: com.example.data.AnimationMode) = viewModelScope.launch {
+        repo.updateAnimationMode(mode)
+    }
+
     fun setHapticStrength(value: Float) = viewModelScope.launch {
         repo.updateHapticStrength(value)
     }

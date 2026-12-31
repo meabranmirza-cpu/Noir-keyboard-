@@ -38,6 +38,7 @@ class KeyboardPreferences(private val context: Context) {
         val GLASS_HIGHLIGHT = floatPreferencesKey("glass_highlight_intensity")
         val CORNER_RADIUS_DP = floatPreferencesKey("corner_radius_dp")
         val ANIM_INTENSITY = floatPreferencesKey("animation_intensity")
+        val ANIMATION_MODE = stringPreferencesKey("animation_mode")
         val REDUCE_TRANSPARENCY = booleanPreferencesKey("reduce_transparency")
         val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
         val HIGH_CONTRAST = booleanPreferencesKey("high_contrast")
@@ -59,6 +60,7 @@ class KeyboardPreferences(private val context: Context) {
         val PERSONALIZED_LEARNING = booleanPreferencesKey("personalized_learning")
         val CHAR_PREVIEW = booleanPreferencesKey("char_preview")
         val LONG_PRESS_ALTS = booleanPreferencesKey("long_press_alts")
+        val PASSWORD_NUMBER_ROW = booleanPreferencesKey("password_number_row")
         val HEIGHT_SCALE = floatPreferencesKey("height_scale")
         val ONE_HANDED_MODE = stringPreferencesKey("one_handed_mode")
         val TABLET_LAYOUT_MODE = stringPreferencesKey("tablet_layout_mode")
@@ -127,6 +129,11 @@ class KeyboardPreferences(private val context: Context) {
 
             val savedCustomThemes = decodeCustomThemes(prefs[Keys.SAVED_CUSTOM_THEMES].orEmpty())
 
+            val reduceMotionVal = prefs[Keys.REDUCE_MOTION] ?: false
+            val animMode = prefs[Keys.ANIMATION_MODE]
+                ?.let { runCatching { AnimationMode.valueOf(it) }.getOrNull() }
+                ?: if (reduceMotionVal) AnimationMode.REDUCE_MOTION else AnimationMode.ANIMATION_BOOST
+
             KeyboardSettings(
                 appearanceMode = appearance,
                 activeThemePreset = themePreset,
@@ -143,9 +150,10 @@ class KeyboardPreferences(private val context: Context) {
                 glassShadowDepth = (prefs[Keys.GLASS_SHADOW] ?: 0.58f).coerceIn(0f, 1f),
                 glassHighlightIntensity = (prefs[Keys.GLASS_HIGHLIGHT] ?: 0.72f).coerceIn(0f, 1f),
                 cornerRadiusDp = (prefs[Keys.CORNER_RADIUS_DP] ?: 7.0f).coerceIn(4f, 14f),
-                animationIntensity = (prefs[Keys.ANIM_INTENSITY] ?: 0.85f).coerceIn(0f, 1f),
+                animationIntensity = (prefs[Keys.ANIM_INTENSITY] ?: 0.95f).coerceIn(0f, 1f),
+                animationMode = animMode,
                 reduceTransparency = prefs[Keys.REDUCE_TRANSPARENCY] ?: false,
-                reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
+                reduceMotion = reduceMotionVal || animMode == AnimationMode.REDUCE_MOTION,
                 highContrast = prefs[Keys.HIGH_CONTRAST] ?: false,
                 enabledLanguages = enabledLangs,
                 activeLanguage = activeLang,
@@ -165,6 +173,7 @@ class KeyboardPreferences(private val context: Context) {
                 personalizedLearningEnabled = prefs[Keys.PERSONALIZED_LEARNING] ?: true,
                 characterPreviewEnabled = prefs[Keys.CHAR_PREVIEW] ?: true,
                 longPressAlternatesEnabled = prefs[Keys.LONG_PRESS_ALTS] ?: true,
+                passwordNumberRowEnabled = prefs[Keys.PASSWORD_NUMBER_ROW] ?: true,
                 keyboardHeightScale = (prefs[Keys.HEIGHT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.25f),
                 oneHandedMode = oneHanded,
                 tabletLayoutMode = tabletMode,
@@ -377,8 +386,12 @@ class KeyboardPreferences(private val context: Context) {
                 "personalized_learning" -> prefs[Keys.PERSONALIZED_LEARNING] = value
                 "preview" -> prefs[Keys.CHAR_PREVIEW] = value
                 "long_press_alts" -> prefs[Keys.LONG_PRESS_ALTS] = value
+                "password_number_row" -> prefs[Keys.PASSWORD_NUMBER_ROW] = value
                 "reduce_transparency" -> prefs[Keys.REDUCE_TRANSPARENCY] = value
-                "reduce_motion" -> prefs[Keys.REDUCE_MOTION] = value
+                "reduce_motion" -> {
+                    prefs[Keys.REDUCE_MOTION] = value
+                    prefs[Keys.ANIMATION_MODE] = if (value) AnimationMode.REDUCE_MOTION.name else AnimationMode.ANIMATION_BOOST.name
+                }
                 "high_contrast" -> prefs[Keys.HIGH_CONTRAST] = value
                 "emoji_key" -> prefs[Keys.SHOW_EMOJI_KEY] = value
                 "skin_tone" -> prefs[Keys.SHOW_SKIN_TONE_HINTS] = value
@@ -387,6 +400,19 @@ class KeyboardPreferences(private val context: Context) {
                 "voice" -> prefs[Keys.VOICE_TYPING] = value
                 "toolbar" -> prefs[Keys.SHOW_TOOLBAR] = value
                 "special_key_feedback" -> prefs[Keys.SPECIAL_KEY_FEEDBACK] = value
+            }
+        }
+    }
+
+    suspend fun updateAnimationMode(mode: AnimationMode) {
+        context.keyboardDataStore.edit { prefs ->
+            prefs[Keys.ANIMATION_MODE] = mode.name
+            prefs[Keys.REDUCE_MOTION] = mode == AnimationMode.REDUCE_MOTION
+            when (mode) {
+                AnimationMode.ANIMATION_BOOST -> prefs[Keys.ANIM_INTENSITY] = 1.0f
+                AnimationMode.BALANCED -> prefs[Keys.ANIM_INTENSITY] = 0.72f
+                AnimationMode.LIGHTWEIGHT -> prefs[Keys.ANIM_INTENSITY] = 0.35f
+                AnimationMode.REDUCE_MOTION -> prefs[Keys.ANIM_INTENSITY] = 0.0f
             }
         }
     }

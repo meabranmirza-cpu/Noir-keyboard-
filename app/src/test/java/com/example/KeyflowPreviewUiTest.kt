@@ -128,9 +128,15 @@ class KeyflowPreviewUiTest {
         composeRule.waitForIdle()
         assertEquals("Hello W\n5[", controller.textValue.text)
 
-        // Return to Alpha and switch to Bangla via Globe key
+        // Return to Alpha and switch to Bangla via Spacebar long-press (no Globe key)
         composeRule.onNodeWithTag("key_mode_left").performTouchInput { click() }
-        composeRule.onNodeWithTag("key_globe").performTouchInput { click() }
+        composeRule.onNodeWithTag("key_globe").assertDoesNotExist()
+        composeRule.onNodeWithTag("bottom_globe_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("key_space").performTouchInput {
+            longClick(durationMillis = 520L)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("space_lang_option_bn_BD").performClick()
         composeRule.waitForIdle()
         assertEquals(KeyboardLanguage.BANGLA, controller.activeLanguage)
         composeRule.onNodeWithTag("key_bn_ক").performTouchInput { click() }
@@ -251,5 +257,21 @@ class KeyflowPreviewUiTest {
         }
         composeRule.waitForIdle()
         assertEquals(word, controller.textValue.text)
+    }
+
+    @Test
+    fun passwordFieldShowsNumberRowAndAtKeyWhileBlockingSuggestions() {
+        val controller = PreviewEditorController()
+        controller.setEditorFieldType(com.example.data.InputFieldType.PASSWORD)
+        setPreviewContent(controller)
+
+        composeRule.onNodeWithTag("key_pwd_num_1").performTouchInput { click() }
+        composeRule.onNodeWithTag("key_pwd_num_0").performTouchInput { click() }
+        composeRule.onNodeWithTag("key_at_pwd").performTouchInput { click() }
+        composeRule.onNodeWithTag("key_en_a").performTouchInput { click() }
+        composeRule.waitForIdle()
+
+        assertEquals("10@a", controller.textValue.text)
+        assertTrue(controller.suggestions.isEmpty())
     }
 }

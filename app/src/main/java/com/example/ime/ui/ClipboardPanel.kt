@@ -1,5 +1,7 @@
 package com.example.ime.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -50,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +70,7 @@ import java.util.Locale
 @Composable
 fun ClipboardPanel(
     colors: IosKeyboardColors,
+    motion: KeyboardMotionSpec = KeyboardMotionSpec(),
     items: List<ClipboardItemEntity>,
     isEnabled: Boolean,
     isPasswordField: Boolean,
@@ -409,6 +413,7 @@ fun ClipboardPanel(
                             ClipboardEntryRow(
                                 item = item,
                                 colors = colors,
+                                motion = motion,
                                 selectionMode = selectionMode,
                                 isSelected = item.id in selectedIds,
                                 onTap = {
@@ -420,7 +425,8 @@ fun ClipboardPanel(
                                 },
                                 onCopyAgain = { onCopyAgain(item.content) },
                                 onTogglePin = { onTogglePin(item) },
-                                onDelete = { requestDeleteSingle(item) }
+                                onDelete = { requestDeleteSingle(item) },
+                                modifier = if (motion.isActive) Modifier.animateItem() else Modifier
                             )
                         }
                     }
@@ -441,6 +447,7 @@ fun ClipboardPanel(
                             ClipboardEntryRow(
                                 item = item,
                                 colors = colors,
+                                motion = motion,
                                 selectionMode = selectionMode,
                                 isSelected = item.id in selectedIds,
                                 onTap = {
@@ -452,7 +459,8 @@ fun ClipboardPanel(
                                 },
                                 onCopyAgain = { onCopyAgain(item.content) },
                                 onTogglePin = { onTogglePin(item) },
-                                onDelete = { requestDeleteSingle(item) }
+                                onDelete = { requestDeleteSingle(item) },
+                                modifier = if (motion.isActive) Modifier.animateItem() else Modifier
                             )
                         }
                     }
@@ -507,22 +515,34 @@ fun ClipboardPanel(
 private fun ClipboardEntryRow(
     item: ClipboardItemEntity,
     colors: IosKeyboardColors,
+    motion: KeyboardMotionSpec,
     selectionMode: Boolean,
     isSelected: Boolean,
     onTap: () -> Unit,
     onLongPressSelect: () -> Unit,
     onCopyAgain: () -> Unit,
     onTogglePin: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val rowBg by animateColorAsState(
+        targetValue = if (isSelected) colors.accent.copy(alpha = 0.14f) else colors.chipBg,
+        animationSpec = motion.keySpring(),
+        label = "clip_row_bg"
+    )
+    val pinScale by animateFloatAsState(
+        targetValue = if (item.isPinned && motion.isActive) (if (motion.isBoost) 1.16f else 1.06f) else 1f,
+        animationSpec = motion.panelSpring(),
+        label = "clip_pin_scale"
+    )
 
-    Box {
+    Box(modifier = modifier) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(if (isSelected) colors.accent.copy(alpha = 0.14f) else colors.chipBg)
+                .background(rowBg)
                 .combinedClickable(
                     onClick = onTap,
                     onLongClick = {
@@ -599,6 +619,10 @@ private fun ClipboardEntryRow(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .size(20.dp)
+                        .graphicsLayer {
+                            scaleX = pinScale
+                            scaleY = pinScale
+                        }
                         .clickable(onClick = onTogglePin)
                         .testTag("clipboard_pin_${item.id}")
                 )

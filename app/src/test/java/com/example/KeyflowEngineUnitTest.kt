@@ -448,22 +448,21 @@ class KeyflowEngineUnitTest {
 
     @Test
     fun bottomRowPlacesEmojiDirectlyBesideSpacebar() {
-        val enTwoLang = EnglishLayouts.alphaRows(ShiftState.OFF, InputFieldType.TEXT, ReturnAction.RETURN, showEmojiKey = true, showGlobeKey = true)
-        val enRow = enTwoLang[3]
-        val spaceIdx = enRow.indexOfFirst { it.type == com.example.ime.KeyType.SPACE }
-        val emojiIdx = enRow.indexOfFirst { it.type == com.example.ime.KeyType.EMOJI }
-        assertTrue("Expected emoji key directly beside spacebar in $enRow", spaceIdx >= 0 && emojiIdx >= 0 && kotlin.math.abs(spaceIdx - emojiIdx) == 1)
-
-        val enSingleLang = EnglishLayouts.alphaRows(ShiftState.OFF, InputFieldType.TEXT, ReturnAction.RETURN, showEmojiKey = true, showGlobeKey = false)
-        val singleRow = enSingleLang[3]
-        val singleSpace = singleRow.indexOfFirst { it.type == com.example.ime.KeyType.SPACE }
-        val singleEmoji = singleRow.indexOfFirst { it.type == com.example.ime.KeyType.EMOJI }
-        assertTrue("Expected emoji key directly beside spacebar (1-lang)", kotlin.math.abs(singleSpace - singleEmoji) == 1)
-
-        val bnRow = BanglaLayouts.alphaRows(BanglaLayer.PRIMARY, InputFieldType.TEXT, ReturnAction.RETURN, showEmojiKey = true, showGlobeKey = true)[3]
-        val bnSpace = bnRow.indexOfFirst { it.type == com.example.ime.KeyType.SPACE }
-        val bnEmoji = bnRow.indexOfFirst { it.type == com.example.ime.KeyType.EMOJI }
-        assertTrue("Expected Bangla emoji key directly beside spacebar", kotlin.math.abs(bnSpace - bnEmoji) == 1)
+        val layouts = listOf(
+            "en_alpha" to EnglishLayouts.alphaRows(ShiftState.OFF, InputFieldType.TEXT, ReturnAction.RETURN, showEmojiKey = true, showGlobeKey = true)[3],
+            "en_alpha_1lang" to EnglishLayouts.alphaRows(ShiftState.OFF, InputFieldType.TEXT, ReturnAction.RETURN, showEmojiKey = true, showGlobeKey = false)[3],
+            "en_numbers" to EnglishLayouts.numbersRows(InputFieldType.TEXT, ReturnAction.RETURN, showEmojiKey = true, showGlobeKey = true)[3],
+            "en_symbols" to EnglishLayouts.symbolsRows(InputFieldType.TEXT, ReturnAction.RETURN, showEmojiKey = true, showGlobeKey = true)[3],
+            "bn_alpha" to BanglaLayouts.alphaRows(BanglaLayer.PRIMARY, InputFieldType.TEXT, ReturnAction.RETURN, showEmojiKey = true, showGlobeKey = true)[3],
+            "bn_numbers" to BanglaLayouts.numbersRows(InputFieldType.TEXT, ReturnAction.RETURN, showEmojiKey = true, showGlobeKey = true)[3]
+        )
+        layouts.forEach { (name, row) ->
+            assertTrue("Globe key must be removed in $name: $row", row.none { it.type == com.example.ime.KeyType.GLOBE })
+            val spaceIdx = row.indexOfFirst { it.type == com.example.ime.KeyType.SPACE }
+            val emojiIdx = row.indexOfFirst { it.type == com.example.ime.KeyType.EMOJI }
+            assertEquals("Emoji must be immediately left of Spacebar in $name", spaceIdx - 1, emojiIdx)
+            assertEquals("Emoji must appear once in $name", 1, row.count { it.type == com.example.ime.KeyType.EMOJI })
+        }
     }
 
     @Test
@@ -654,5 +653,87 @@ class KeyflowEngineUnitTest {
         val slashKey = urlRows.flatten().firstOrNull { it.output == "/" }
         assertNotNull(slashKey)
         assertTrue(slashKey!!.alternates.contains(":"))
+    }
+
+    @Test
+    fun banglaProbhatLayoutMatchesReferenceOrderingAndHasNoDuplicates() {
+        val primary = BanglaLayouts.alphaRows(BanglaLayer.PRIMARY, InputFieldType.TEXT, ReturnAction.RETURN, showEmojiKey = true)
+        val shifted = BanglaLayouts.alphaRows(BanglaLayer.SHIFTED, InputFieldType.TEXT, ReturnAction.RETURN, showEmojiKey = true)
+
+        assertEquals(listOf("দ", "ূ", "ী", "র", "ট", "এ", "ু", "ি", "ও", "প", "ে", "ো"), primary[0].map { it.output })
+        assertEquals(listOf("া", "স", "ড", "ত", "গ", "হ", "জ", "ক", "ল"), primary[1].map { it.output })
+        val pRow3Chars = primary[2].filter { it.type == com.example.ime.KeyType.CHAR || it.type == com.example.ime.KeyType.BANGLA_HASANTA }.map { it.output }
+        assertEquals(listOf("য়", "শ", "চ", "আ", "ব", "ন", "ম", "ৃ", "্"), pRow3Chars)
+
+        assertEquals(listOf("ধ", "ঊ", "ঈ", "ড়", "ঠ", "ঐ", "উ", "ই", "ঔ", "ফ", "ৈ", "ৌ"), shifted[0].map { it.output })
+        assertEquals(listOf("অ", "ষ", "ঢ", "থ", "ঘ", "ঃ", "ঝ", "খ", "ং"), shifted[1].map { it.output })
+        val sRow3Chars = shifted[2].filter { it.type == com.example.ime.KeyType.CHAR }.map { it.output }
+        assertEquals(listOf("য", "ঢ়", "ছ", "ঋ", "ভ", "ণ", "ঙ", "ৎ", "ঁ"), sRow3Chars)
+
+        // Zero duplicate outputs across primary & shifted alpha rows
+        val primaryOutputs = (primary[0] + primary[1] + primary[2].filter { it.output.isNotEmpty() }).map { it.output }
+        assertEquals(primaryOutputs.toSet().size, primaryOutputs.size)
+        val shiftedOutputs = (shifted[0] + shifted[1] + shifted[2].filter { it.output.isNotEmpty() }).map { it.output }
+        assertEquals(shiftedOutputs.toSet().size, shiftedOutputs.size)
+
+        // All vowels, kars, and consonants reachable (directly or via alternate)
+        val reachable = (primary.flatten() + shifted.flatten()).flatMap { listOf(it.output) + it.alternates }.toSet()
+        listOf("অ", "আ", "ই", "ঈ", "উ", "ঊ", "ঋ", "এ", "ঐ", "ও", "ঔ", "ঞ", "ৎ", "য", "য়", "ড়", "ঢ়", "ৃ", "্").forEach {
+            assertTrue("Expected Bengali glyph '$it' to be reachable", it in reachable)
+        }
+    }
+
+    @Test
+    fun passwordModeShowsOptionalNumberRowAndDirectAtKey() {
+        val pwdOn = EnglishLayouts.alphaRows(ShiftState.OFF, InputFieldType.PASSWORD, ReturnAction.DONE, showEmojiKey = true, passwordNumberRowEnabled = true)
+        assertEquals(5, pwdOn.size)
+        assertEquals(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"), pwdOn[0].map { it.output })
+        assertTrue(pwdOn[4].any { it.output == "@" })
+
+        val visPwdOn = EnglishLayouts.alphaRows(ShiftState.OFF, InputFieldType.VISIBLE_PASSWORD, ReturnAction.DONE, showEmojiKey = true, passwordNumberRowEnabled = true)
+        assertEquals(5, visPwdOn.size)
+        assertTrue(visPwdOn[4].any { it.output == "@" })
+
+        val pwdOff = EnglishLayouts.alphaRows(ShiftState.OFF, InputFieldType.PASSWORD, ReturnAction.DONE, showEmojiKey = true, passwordNumberRowEnabled = false)
+        assertEquals(4, pwdOff.size)
+        assertTrue(pwdOff[3].any { it.output == "@" })
+
+        val bnPwdOn = BanglaLayouts.alphaRows(BanglaLayer.PRIMARY, InputFieldType.PASSWORD, ReturnAction.DONE, showEmojiKey = true, passwordNumberRowEnabled = true)
+        assertEquals(5, bnPwdOn.size)
+        assertEquals(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"), bnPwdOn[0].map { it.output })
+
+        val allSymOutputs = (EnglishLayouts.numbersRows(InputFieldType.PASSWORD, ReturnAction.DONE, true, false) +
+            EnglishLayouts.symbolsRows(InputFieldType.PASSWORD, ReturnAction.DONE, true, false))
+            .flatten().map { it.output }.toSet()
+        listOf("@", "#", "$", "%", "&", "*", "!", "?", "_", "-", "+", "=", ".").forEach {
+            assertTrue("Expected symbol '$it' reachable in Numbers/Symbols", it in allSymOutputs)
+        }
+    }
+
+    @Test
+    fun animationModesDefaultToBoostAndScaleProperly() {
+        val defaults = com.example.data.KeyboardSettings()
+        assertEquals(com.example.data.AnimationMode.ANIMATION_BOOST, defaults.animationMode)
+
+        val boost = com.example.ime.ui.KeyboardMotionSpec.from(
+            com.example.data.KeyboardSettings(animationMode = com.example.data.AnimationMode.ANIMATION_BOOST)
+        )
+        val balanced = com.example.ime.ui.KeyboardMotionSpec.from(
+            com.example.data.KeyboardSettings(animationMode = com.example.data.AnimationMode.BALANCED)
+        )
+        val light = com.example.ime.ui.KeyboardMotionSpec.from(
+            com.example.data.KeyboardSettings(animationMode = com.example.data.AnimationMode.LIGHTWEIGHT)
+        )
+        val off = com.example.ime.ui.KeyboardMotionSpec.from(
+            com.example.data.KeyboardSettings(animationMode = com.example.data.AnimationMode.REDUCE_MOTION)
+        )
+
+        assertTrue(boost.isBoost && boost.glassSheenMotionEnabled)
+        assertTrue(balanced.isBalanced && balanced.glassSheenMotionEnabled)
+        assertTrue(light.isLightweight && !light.glassSheenMotionEnabled)
+        assertTrue(!off.isActive)
+        assertTrue(boost.layoutSwitchDurationMs > balanced.layoutSwitchDurationMs)
+        assertTrue(balanced.layoutSwitchDurationMs > light.layoutSwitchDurationMs)
+        assertEquals(0, off.layoutSwitchDurationMs)
     }
 }
