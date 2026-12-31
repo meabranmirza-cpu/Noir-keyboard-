@@ -103,13 +103,28 @@ enum class BanglaLayer {
 enum class InputFieldType {
     TEXT,
     PASSWORD,
+    VISIBLE_PASSWORD,
+    PIN,
     EMAIL,
     URL,
     NUMBER,
     PHONE,
     DECIMAL,
+    DATE_TIME,
+    POSTAL_CODE,
     SEARCH,
+    WEB_SEARCH,
+    USERNAME,
+    PERSON_NAME,
     MULTI_LINE
+}
+
+enum class WritingContextKey(val label: String) {
+    GENERAL("General"),
+    CHAT("Chat"),
+    EMAIL("Email"),
+    SEARCH("Search"),
+    NOTE("Notes")
 }
 
 enum class ReturnAction(val label: String, val isPrimaryBlue: Boolean) {
@@ -119,6 +134,7 @@ enum class ReturnAction(val label: String, val isPrimaryBlue: Boolean) {
     SEND("send", true),
     NEXT("next", true),
     DONE("done", true),
+    DIAL("dial", true),
     NEW_LINE("return", false)
 }
 
@@ -194,6 +210,8 @@ data class EditorContext(
     val isPasswordOrSensitive: Boolean = false,
     val allowSuggestions: Boolean = true,
     val allowAutoCapitalize: Boolean = true,
+    val autoCapitalizeWords: Boolean = false,
     val allowAutoCorrect: Boolean = true,
-    val allowPersonalizedLearning: Boolean = true
+    val allowPersonalizedLearning: Boolean = true,
+    val writingContext: WritingContextKey = WritingContextKey.GENERAL
 )

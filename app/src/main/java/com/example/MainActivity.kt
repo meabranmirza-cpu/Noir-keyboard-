@@ -86,6 +86,7 @@ class MainActivity : ComponentActivity() {
             val personalWords by vm.personalWords.collectAsStateWithLifecycle()
             val replacements by vm.textReplacements.collectAsStateWithLifecycle()
             val clipboardItems by vm.clipboardItems.collectAsStateWithLifecycle()
+            val personalPatterns by vm.personalPatterns.collectAsStateWithLifecycle()
 
             val lifecycleOwner = LocalLifecycleOwner.current
             DisposableEffect(lifecycleOwner) {
@@ -116,7 +117,8 @@ class MainActivity : ComponentActivity() {
                         imeStatus = imeStatus,
                         personalWords = personalWords,
                         replacements = replacements,
-                        clipboardItems = clipboardItems
+                        clipboardItems = clipboardItems,
+                        personalPatterns = personalPatterns
                     )
                 }
             }
@@ -132,7 +134,8 @@ private fun KeyflowCompanionApp(
     imeStatus: com.example.app.ImeStatus,
     personalWords: List<com.example.data.PersonalWordEntity>,
     replacements: List<com.example.data.TextReplacementEntity>,
-    clipboardItems: List<com.example.data.ClipboardItemEntity>
+    clipboardItems: List<com.example.data.ClipboardItemEntity>,
+    personalPatterns: List<com.example.data.UserPatternEntity>
 ) {
     var currentRoute by remember { mutableStateOf<AppRoute>(initialRoute) }
     var previousTab by remember { mutableStateOf<AppRoute>(AppRoute.Home) }
@@ -212,6 +215,7 @@ private fun KeyflowCompanionApp(
                         personalWords = personalWords,
                         replacements = replacements,
                         clipboardItems = clipboardItems,
+                        personalPatterns = personalPatterns,
                         onOpenSettingsTab = {
                             previousTab = AppRoute.Settings
                             currentRoute = AppRoute.Settings
@@ -237,6 +241,12 @@ private fun KeyflowCompanionApp(
                         onSetTabletLayout = vm::setTabletLayoutMode,
                         onRecordEmoji = vm::recordEmojiUsage,
                         onToggleFavoriteEmoji = vm::toggleFavoriteEmoji,
+                        onClipboardPin = vm::toggleClipboardPin,
+                        onClipboardPinBatch = vm::setClipboardPinnedBatch,
+                        onClipboardDelete = { vm.deleteClipboardItem(it.id) },
+                        onClipboardDeleteBatch = vm::deleteClipboardItems,
+                        onClipboardClear = vm::clearUnpinnedClipboard,
+                        onImportClipboardText = vm::importClipboardText,
                         onRefreshStatus = vm::refreshImeStatus
                     )
 
@@ -342,6 +352,9 @@ private fun KeyflowCompanionApp(
                 )
 
                     AppRoute.Privacy -> PrivacyScreen(
+                        personalPatterns = personalPatterns,
+                        onDeletePersonalPattern = vm::deletePersonalPattern,
+                        onClearLearnedPatterns = vm::resetDictionary,
                         onClearAllLocalData = vm::clearAllData,
                         onBack = { currentRoute = previousTab }
                     )

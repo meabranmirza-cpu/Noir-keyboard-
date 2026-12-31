@@ -29,21 +29,27 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -89,8 +95,12 @@ fun KeyboardSurface(
     onCloseOverlay: () -> Unit,
     onClipboardPaste: (ClipboardItemEntity) -> Unit,
     onClipboardPin: (ClipboardItemEntity) -> Unit,
+    onClipboardPinBatch: (List<Int>, Boolean) -> Unit = { _, _ -> },
     onClipboardDelete: (ClipboardItemEntity) -> Unit,
+    onClipboardDeleteBatch: (List<Int>) -> Unit = {},
     onClipboardClear: () -> Unit,
+    onClipboardCopyAgain: (String) -> Unit = {},
+    onImportSystemClipboard: () -> Boolean = { false },
     onVoiceClick: () -> Unit,
     onToggleOneHanded: () -> Unit,
     onSetOneHanded: (OneHandedMode) -> Unit,
@@ -143,6 +153,10 @@ fun KeyboardSurface(
     val showGlobeKey = state.settings.enabledLanguages.size > 1
     val showEmojiKey = state.settings.showEmojiKey
 
+    val fastPopupState = remember { FastKeyPopupState() }
+    var surfaceCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val trayShape = remember { RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp) }
+
     val containerModifier = modifier
         .then(
             if (isFloating) {
@@ -153,6 +167,7 @@ fun KeyboardSurface(
             } else {
                 Modifier
                     .fillMaxWidth()
+                    .clip(trayShape)
                     .background(glass.trayGradient)
             }
         )
@@ -162,7 +177,12 @@ fun KeyboardSurface(
             } else Modifier
         )
 
-    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { surfaceCoordinates = it },
+        contentAlignment = Alignment.BottomCenter
+    ) {
         Column(modifier = containerModifier) {
             if (!isFloating) {
                 Box(
@@ -306,8 +326,12 @@ fun KeyboardSurface(
                                 panelHeight = panelHeight,
                                 onPaste = onClipboardPaste,
                                 onTogglePin = onClipboardPin,
+                                onPinBatch = onClipboardPinBatch,
                                 onDelete = onClipboardDelete,
+                                onDeleteBatch = onClipboardDeleteBatch,
                                 onClearUnpinned = onClipboardClear,
+                                onCopyAgain = onClipboardCopyAgain,
+                                onImportSystemClipboard = onImportSystemClipboard,
                                 onCloseToAlpha = onCloseOverlay
                             )
 
@@ -325,7 +349,8 @@ fun KeyboardSurface(
                                 val padRows = remember(state.editorContext.fieldType) {
                                     EnglishLayouts.numberPadRows(
                                         isPhone = state.editorContext.fieldType == InputFieldType.PHONE,
-                                        isDecimal = state.editorContext.fieldType == InputFieldType.DECIMAL
+                                        isDecimal = state.editorContext.fieldType == InputFieldType.DECIMAL,
+                                        isDateTime = state.editorContext.fieldType == InputFieldType.DATE_TIME
                                     )
                                 }
                                 KeyboardGrid(
@@ -344,6 +369,8 @@ fun KeyboardSurface(
                                     rowSpacing = 6.dp,
                                     isIndentedSecondRow = false,
                                     isNumberPad = true,
+                                    popupState = fastPopupState,
+                                    surfaceCoordsProvider = { surfaceCoordinates },
                                     onKeyPress = onKeyPress,
                                     onAlternateSelected = onAlternateSelected,
                                     onSwipeTrailCompleted = {},
@@ -389,6 +416,8 @@ fun KeyboardSurface(
                                     rowSpacing = rowSpacing,
                                     isIndentedSecondRow = false,
                                     isSplitTablet = isSplit,
+                                    popupState = fastPopupState,
+                                    surfaceCoordsProvider = { surfaceCoordinates },
                                     onKeyPress = onKeyPress,
                                     onAlternateSelected = onAlternateSelected,
                                     onSwipeTrailCompleted = {},
@@ -425,6 +454,8 @@ fun KeyboardSurface(
                                     rowSpacing = rowSpacing,
                                     isIndentedSecondRow = false,
                                     isSplitTablet = isSplit,
+                                    popupState = fastPopupState,
+                                    surfaceCoordsProvider = { surfaceCoordinates },
                                     onKeyPress = onKeyPress,
                                     onAlternateSelected = onAlternateSelected,
                                     onSwipeTrailCompleted = {},
@@ -479,6 +510,8 @@ fun KeyboardSurface(
                                     rowSpacing = rowSpacing,
                                     isIndentedSecondRow = language == KeyboardLanguage.ENGLISH && !isSplit,
                                     isSplitTablet = isSplit,
+                                    popupState = fastPopupState,
+                                    surfaceCoordsProvider = { surfaceCoordinates },
                                     onKeyPress = onKeyPress,
                                     onAlternateSelected = onAlternateSelected,
                                     onSwipeTrailCompleted = onSwipeTrailCompleted,
@@ -504,10 +537,97 @@ fun KeyboardSurface(
                 }
             }
 
+            // Minimal Pearl bottom utility strip (Globe left, compact Clipboard, Mic right)
             if (state.layoutMode != KeyboardLayoutMode.EMOJI) {
-                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .clickable(onClick = {
+                                    if (state.settings.enabledLanguages.size > 1) {
+                                        onKeyPress(KeySpec("globe_util", "", type = KeyType.GLOBE, isDarkKey = true))
+                                    } else {
+                                        onSwitchLanguageLongPress()
+                                    }
+                                })
+                                .testTag("bottom_globe_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Language,
+                                contentDescription = "Switch language",
+                                tint = colors.keyText.copy(alpha = 0.88f),
+                                modifier = Modifier.size(23.dp)
+                            )
+                        }
+                        if (state.settings.clipboardHistoryEnabled && !state.editorContext.isPasswordOrSensitive) {
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(19.dp))
+                                    .clickable(onClick = onToggleClipboard)
+                                    .testTag("toolbar_clipboard_button"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ContentPaste,
+                                    contentDescription = "Clipboard",
+                                    tint = if (state.layoutMode == KeyboardLayoutMode.CLIPBOARD) {
+                                        colors.accent
+                                    } else {
+                                        colors.keyText.copy(alpha = 0.70f)
+                                    },
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (state.settings.voiceTypingEnabled && !state.editorContext.isPasswordOrSensitive) {
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .clickable(onClick = onVoiceClick)
+                                .testTag("bottom_mic_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Mic,
+                                contentDescription = "Voice typing",
+                                tint = colors.keyText.copy(alpha = 0.88f),
+                                modifier = Modifier.size(23.dp)
+                            )
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.size(40.dp))
+                    }
+                }
             }
         }
+
+        // Ultra-fast zero-IPC single-layer off-white Liquid Glass key preview popup
+        FastKeyPopupOverlay(
+            state = fastPopupState,
+            isDark = colors.isDark,
+            cornerRadiusDp = (glass.cornerRadiusDp + 5f).coerceAtMost(16f).dp,
+            modifier = Modifier.matchParentSize()
+        )
 
         // Globe Key Language Switcher Popup
         if (state.showLanguageMenu) {

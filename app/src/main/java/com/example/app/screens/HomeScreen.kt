@@ -80,6 +80,7 @@ import com.example.data.OneHandedMode
 import com.example.data.PersonalWordEntity
 import com.example.data.TabletLayoutMode
 import com.example.data.TextReplacementEntity
+import com.example.data.UserPatternEntity
 import com.example.ime.PreviewEditorController
 import com.example.ime.ui.KeyboardSurface
 import com.example.ui.theme.BanglaFontFamily
@@ -95,6 +96,7 @@ fun HomeScreen(
     personalWords: List<PersonalWordEntity>,
     replacements: List<TextReplacementEntity>,
     clipboardItems: List<ClipboardItemEntity>,
+    personalPatterns: List<UserPatternEntity> = emptyList(),
     onOpenSettingsTab: () -> Unit,
     onOpenLiquidGlass: () -> Unit,
     onOpenAppearance: () -> Unit,
@@ -105,6 +107,12 @@ fun HomeScreen(
     onSetTabletLayout: (TabletLayoutMode) -> Unit,
     onRecordEmoji: (String) -> Unit = {},
     onToggleFavoriteEmoji: (String) -> Unit = {},
+    onClipboardPin: (ClipboardItemEntity) -> Unit = {},
+    onClipboardPinBatch: (List<Int>, Boolean) -> Unit = { _, _ -> },
+    onClipboardDelete: (ClipboardItemEntity) -> Unit = {},
+    onClipboardDeleteBatch: (List<Int>) -> Unit = {},
+    onClipboardClear: () -> Unit = {},
+    onImportClipboardText: (String) -> Unit = {},
     onRefreshStatus: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -112,11 +120,12 @@ fun HomeScreen(
     val clipboardManager = LocalClipboardManager.current
     val previewController = remember { PreviewEditorController() }
 
-    LaunchedEffect(settings, personalWords, replacements) {
+    LaunchedEffect(settings, personalWords, replacements, personalPatterns) {
         previewController.syncConfig(
             settings = settings,
             personalWords = personalWords,
-            replacements = replacements
+            replacements = replacements,
+            personalPatterns = personalPatterns
         )
     }
 
@@ -259,12 +268,16 @@ fun HomeScreen(
                             items(
                                 listOf(
                                     InputFieldType.TEXT to "Text",
+                                    InputFieldType.SEARCH to "Search",
+                                    InputFieldType.PERSON_NAME to "Name",
                                     InputFieldType.EMAIL to "Email",
                                     InputFieldType.URL to "URL",
                                     InputFieldType.PASSWORD to "Password",
+                                    InputFieldType.PIN to "PIN",
                                     InputFieldType.PHONE to "Phone",
                                     InputFieldType.NUMBER to "Number",
-                                    InputFieldType.DECIMAL to "Decimal"
+                                    InputFieldType.DECIMAL to "Decimal",
+                                    InputFieldType.DATE_TIME to "Date/Time"
                                 )
                             ) { (type, label) ->
                                 FilterChip(
@@ -312,7 +325,10 @@ fun HomeScreen(
                                         fontFamily = if (previewController.activeLanguage == KeyboardLanguage.BANGLA) BanglaFontFamily else InterFontFamily
                                     ),
                                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                    visualTransformation = if (previewController.fieldType == InputFieldType.PASSWORD) {
+                                    visualTransformation = if (
+                                        previewController.fieldType == InputFieldType.PASSWORD ||
+                                        previewController.fieldType == InputFieldType.PIN
+                                    ) {
                                         PasswordVisualTransformation()
                                     } else {
                                         VisualTransformation.None
@@ -366,9 +382,22 @@ fun HomeScreen(
                             },
                             onCloseOverlay = previewController::closeOverlay,
                             onClipboardPaste = previewController::onClipboardPaste,
-                            onClipboardPin = {},
-                            onClipboardDelete = {},
-                            onClipboardClear = {},
+                            onClipboardPin = onClipboardPin,
+                            onClipboardPinBatch = onClipboardPinBatch,
+                            onClipboardDelete = onClipboardDelete,
+                            onClipboardDeleteBatch = onClipboardDeleteBatch,
+                            onClipboardClear = onClipboardClear,
+                            onClipboardCopyAgain = { text -> clipboardManager.setText(AnnotatedString(text)) },
+                            onImportSystemClipboard = {
+                                val text = clipboardManager.getText()?.text.orEmpty()
+                                if (text.isNotBlank() &&
+                                    previewController.fieldType != InputFieldType.PASSWORD &&
+                                    previewController.fieldType != InputFieldType.PIN
+                                ) {
+                                    onImportClipboardText(text)
+                                    true
+                                } else false
+                            },
                             onVoiceClick = {},
                             onToggleOneHanded = {
                                 val next = when (settings.oneHandedMode) {

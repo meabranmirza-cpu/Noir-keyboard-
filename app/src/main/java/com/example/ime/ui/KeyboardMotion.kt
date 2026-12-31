@@ -47,8 +47,8 @@ data class KeyboardMotionSpec(
         snap()
     } else {
         spring(
-            dampingRatio = if (intensity > 0.7f) 0.78f else Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessHigh
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = 1100f
         )
     }
 
@@ -56,8 +56,8 @@ data class KeyboardMotionSpec(
         snap()
     } else {
         spring(
-            dampingRatio = if (intensity > 0.65f) 0.76f else Spring.DampingRatioNoBouncy,
-            stiffness = 620f
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = 1200f
         )
     }
 

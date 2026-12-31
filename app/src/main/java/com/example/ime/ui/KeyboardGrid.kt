@@ -20,11 +20,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
 import androidx.compose.material.icons.outlined.SentimentSatisfied
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -135,6 +135,8 @@ fun KeyboardGrid(
     isIndentedSecondRow: Boolean,
     isNumberPad: Boolean = false,
     isSplitTablet: Boolean = false,
+    popupState: FastKeyPopupState? = null,
+    surfaceCoordsProvider: () -> LayoutCoordinates? = { null },
     onKeyPress: (KeySpec) -> Unit,
     onAlternateSelected: (String) -> Unit,
     onSwipeTrailCompleted: (List<NormalizedPoint>) -> Unit,
@@ -181,12 +183,13 @@ fun KeyboardGrid(
     var gridWidthPx by remember { mutableIntStateOf(0) }
     val keyRects = remember { HashMap<String, KeyLayoutEntry>(40) }
     val activePointers = remember { LinkedHashMap<PointerId, ActivePointer>(4) }
+    val liveIdsCache = remember { HashSet<PointerId>(8) }
+    val staleIdsCache = remember { ArrayList<PointerId>(4) }
 
     // Independent per-key pressed counts so concurrent touches & animations never block each other
     val pressedKeyCounts = remember { mutableStateMapOf<String, Int>() }
 
-    // Single reusable preview balloon state (eliminates flickering between consecutive keys)
-    var previewEntry by remember { mutableStateOf<KeyLayoutEntry?>(null) }
+    // Track pointer currently driving the hoisted zero-IPC FastKeyPopupOverlay
     var previewPointerId by remember { mutableStateOf<PointerId?>(null) }
 
     // Long-press alternate character selector state
@@ -212,9 +215,53 @@ fun KeyboardGrid(
     val alphaZoneBottomPx = with(density) { ((keyHeight * 3) + (rowSpacing * 2) + 8.dp).toPx() }
     val gridPadHPx = with(density) { 3.dp.toPx() }
     val gridPadVPx = with(density) { 4.dp.toPx() }
-    val previewWidthDp = 52.dp
+    val previewWidthDp = 54.dp
+    val previewHeightDp = 52.dp
     val previewWidthPx = with(density) { previewWidthDp.toPx() }
-    val previewGapPx = with(density) { 10.dp.toPx() }
+    val previewHeightPx = with(density) { previewHeightDp.toPx() }
+    val previewGapPx = with(density) { 8.dp.toPx() }
+    val previewEdgeMarginPx = with(density) { 4.dp.toPx() }
+
+    val currentPopupState by rememberUpdatedState(popupState)
+    val currentSurfaceCoords by rememberUpdatedState(surfaceCoordsProvider)
+    val currentMotionActive by rememberUpdatedState(motion.isActive)
+
+    fun showFastPopup(entry: KeyLayoutEntry, ptrId: PointerId) {
+        val ps = currentPopupState ?: return
+        val freshKey = currentKeyLookup[entry.key.id]?.first ?: entry.key
+        val text = if (freshKey.type == KeyType.BANGLA_HASANTA) "্" else freshKey.label
+        if (text.isEmpty()) return
+        val gCoords = gridCoordinates
+        val sCoords = currentSurfaceCoords()
+        val rawX = entry.bounds.center.x - (previewWidthPx / 2f)
+        val clampedX = rawX.coerceIn(
+            previewEdgeMarginPx,
+            (gridWidthPx - previewWidthPx - previewEdgeMarginPx).coerceAtLeast(previewEdgeMarginPx)
+        )
+        val rawY = entry.bounds.top - previewHeightPx - previewGapPx
+        val finalPos = if (gCoords != null && sCoords != null && gCoords.isAttached && sCoords.isAttached) {
+            sCoords.localPositionOf(gCoords, Offset(clampedX, rawY))
+        } else {
+            Offset(clampedX, rawY)
+        }
+        previewPointerId = ptrId
+        ps.show(
+            scope = scope,
+            id = freshKey.id,
+            text = text,
+            bangla = currentLanguage == KeyboardLanguage.BANGLA && freshKey.type == KeyType.CHAR,
+            xPx = finalPos.x,
+            yPx = finalPos.y,
+            motionActive = currentMotionActive
+        )
+    }
+
+    fun hideFastPopup(ptrId: PointerId, keyId: String? = null) {
+        if (previewPointerId == ptrId) {
+            previewPointerId = null
+            currentPopupState?.hide(scope, keyId, currentMotionActive)
+        }
+    }
 
     fun incrementPress(keyId: String) {
         pressedKeyCounts[keyId] = (pressedKeyCounts[keyId] ?: 0) + 1
@@ -229,8 +276,8 @@ fun KeyboardGrid(
         activePointers.values.forEach { it.longPressJob?.cancel() }
         activePointers.clear()
         pressedKeyCounts.clear()
-        previewEntry = null
         previewPointerId = null
+        currentPopupState?.hideImmediately()
         activeAltEntry = null
         trailPoints.clear()
     }
@@ -246,9 +293,10 @@ fun KeyboardGrid(
         // Refresh keyRects entries against new rows without keeping stale key IDs
         val validIds = currentKeyLookup.keys
         keyRects.keys.retainAll(validIds)
-        if (previewEntry != null && previewEntry!!.key.id !in validIds) {
-            previewEntry = null
+        val ps = currentPopupState
+        if (ps != null && ps.isVisible && ps.keyId !in validIds) {
             previewPointerId = null
+            ps.hideImmediately()
         }
     }
 
@@ -380,8 +428,7 @@ fun KeyboardGrid(
                                     incrementPress(entry.key.id)
 
                                     if (isPreviewable(entry.key)) {
-                                        previewEntry = entry
-                                        previewPointerId = change.id
+                                        showFastPopup(entry, change.id)
                                     }
 
                                     val downKey = entry.key
@@ -419,10 +466,7 @@ fun KeyboardGrid(
                                             delay(ALTERNATES_LONG_PRESS_MS)
                                             if (activePointers[change.id] === ptr && !ptr.didSwipe && !ptr.committed && activePointers.size == 1) {
                                                 ptr.didShowAlternates = true
-                                                if (previewPointerId == change.id) {
-                                                    previewEntry = null
-                                                    previewPointerId = null
-                                                }
+                                                hideFastPopup(change.id, ptr.currentEntry.key.id)
                                                 activeAltEntry = ptr.currentEntry
                                                 selectedAltIndex = 0
                                             }
@@ -438,10 +482,7 @@ fun KeyboardGrid(
                                     ptr.longPressJob?.cancel()
                                     decrementPress(ptr.currentEntry.key.id)
 
-                                    if (previewPointerId == change.id) {
-                                        previewEntry = null
-                                        previewPointerId = null
-                                    }
+                                    hideFastPopup(change.id, ptr.currentEntry.key.id)
 
                                     when {
                                         ptr.didLongPressSpace -> {
@@ -575,8 +616,7 @@ fun KeyboardGrid(
                                                 ptr.currentEntry = hovered
                                                 incrementPress(hovered.key.id)
                                                 if (isPreviewable(hovered.key)) {
-                                                    previewEntry = hovered
-                                                    previewPointerId = change.id
+                                                    showFastPopup(hovered, change.id)
                                                 }
                                             }
                                             change.consume()
@@ -593,10 +633,7 @@ fun KeyboardGrid(
                                                 ptr.didSwipe = true
                                                 ptr.longPressJob?.cancel()
                                                 decrementPress(ptr.currentEntry.key.id)
-                                                if (previewPointerId == change.id) {
-                                                    previewEntry = null
-                                                    previewPointerId = null
-                                                }
+                                                hideFastPopup(change.id, ptr.currentEntry.key.id)
                                                 trailPoints.clear()
                                                 trailPoints.add(ptr.startPos)
                                             }
@@ -620,11 +657,9 @@ fun KeyboardGrid(
                                                 ptr.currentEntry = hovered
                                                 incrementPress(hovered.key.id)
                                                 if (isPreviewable(hovered.key)) {
-                                                    previewEntry = hovered
-                                                    previewPointerId = change.id
-                                                } else if (previewPointerId == change.id) {
-                                                    previewEntry = null
-                                                    previewPointerId = null
+                                                    showFastPopup(hovered, change.id)
+                                                } else {
+                                                    hideFastPopup(change.id)
                                                 }
                                             }
                                         }
@@ -633,18 +668,19 @@ fun KeyboardGrid(
                             }
                         }
 
-                        // Guard against silently cancelled/dropped pointers (e.g. system gesture interception)
-                        val liveIds = HashSet<PointerId>(changes.size)
-                        for (c in changes) if (c.pressed) liveIds.add(c.id)
-                        val stale = activePointers.keys.filter { it !in liveIds }
-                        for (staleId in stale) {
+                        // Guard against silently cancelled/dropped pointers (zero per-event allocation!)
+                        liveIdsCache.clear()
+                        for (c in changes) if (c.pressed) liveIdsCache.add(c.id)
+                        staleIdsCache.clear()
+                        for (id in activePointers.keys) {
+                            if (id !in liveIdsCache) staleIdsCache.add(id)
+                        }
+                        for (i in 0 until staleIdsCache.size) {
+                            val staleId = staleIdsCache[i]
                             val ptr = activePointers.remove(staleId) ?: continue
                             ptr.longPressJob?.cancel()
                             decrementPress(ptr.currentEntry.key.id)
-                            if (previewPointerId == staleId) {
-                                previewEntry = null
-                                previewPointerId = null
-                            }
+                            hideFastPopup(staleId, ptr.currentEntry.key.id)
                             if (ptr.didDragSpace) currentOnSpaceEnd()
                             if (ptr.didShowAlternates) activeAltEntry = null
                         }
@@ -715,65 +751,7 @@ fun KeyboardGrid(
             }
         }
 
-        // === Single reusable edge-clamped key preview popup (zero flicker, zero touch interception!) ===
-        val activePrev = previewEntry
-        if (characterPreviewEnabled && !isNumberPad && activePrev != null && activeAltEntry == null) {
-            val prevKey = freshKeyOf(activePrev)
-            val fontFamily = if (language == KeyboardLanguage.BANGLA && prevKey.type == KeyType.CHAR) {
-                BanglaFontFamily
-            } else {
-                InterFontFamily
-            }
-            val rawX = activePrev.bounds.center.x - (previewWidthPx / 2f)
-            val maxX = (gridWidthPx - previewWidthPx - with(density) { 4.dp.toPx() }).coerceAtLeast(4f)
-            val clampedX = rawX.coerceIn(with(density) { 4.dp.toPx() }, maxX).roundToInt()
-            val popupHeightPx = with(density) { (keyHeight + 12.dp).toPx() }
-            val popupY = (activePrev.bounds.top - popupHeightPx - previewGapPx).roundToInt()
-
-            val bloom = remember { Animatable(if (motion.isActive) 0.88f else 1f) }
-            LaunchedEffect(activePrev.key.id) {
-                if (motion.isActive) {
-                    bloom.snapTo(0.88f)
-                    bloom.animateTo(1f, motion.popupSpring())
-                } else {
-                    bloom.snapTo(1f)
-                }
-            }
-
-            Popup(
-                alignment = Alignment.TopStart,
-                offset = IntOffset(clampedX, popupY),
-                properties = PopupProperties(
-                    focusable = false,
-                    clippingEnabled = false,
-                    dismissOnClickOutside = false,
-                    dismissOnBackPress = false
-                )
-            ) {
-                Surface(
-                    shape = RoundedCornerShape((glass.cornerRadiusDp + 5f).coerceAtMost(16f).dp),
-                    color = colors.popupBg,
-                    shadowElevation = if (glass.isGlassActive) 12.dp else 7.dp,
-                    modifier = Modifier
-                        .width(previewWidthDp)
-                        .height(keyHeight + 12.dp)
-                        .graphicsLayer {
-                            scaleX = bloom.value
-                            scaleY = bloom.value
-                        }
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = if (prevKey.type == KeyType.BANGLA_HASANTA) "্" else prevKey.label,
-                            color = colors.popupText,
-                            fontFamily = fontFamily,
-                            fontSize = 31.sp,
-                            fontWeight = FontWeight.Normal
-                        )
-                    }
-                }
-            }
-        }
+        // Character preview is rendered instantaneously in KeyboardSurface via hoisted FastKeyPopupOverlay.
 
         // === Edge-aware long-press alternate character selector ===
         val altEntry = activeAltEntry
@@ -1093,19 +1071,56 @@ private fun IosKeyVisual(
                     tint = glyphColor,
                     modifier = Modifier.size(19.dp)
                 )
-                KeyType.SPACE -> Text(
-                    text = key.label,
-                    color = glyphColor.copy(alpha = 0.85f),
-                    fontFamily = if (language == KeyboardLanguage.BANGLA) BanglaFontFamily else InterFontFamily,
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.Normal
-                )
-                KeyType.RETURN, KeyType.MODE_SWITCH, KeyType.DOT_COM -> Text(
+                KeyType.SPACE -> Box(modifier = Modifier.fillMaxWidth().height(keyHeight)) {
+                    if (key.label.isNotEmpty() && !key.label.equals("space", ignoreCase = true)) {
+                        Text(
+                            text = key.label,
+                            color = glyphColor.copy(alpha = 0.72f),
+                            fontFamily = if (language == KeyboardLanguage.BANGLA) BanglaFontFamily else InterFontFamily,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.align(Alignment.Center)
+                        )
+                    }
+                    // Subtle Minimal Pearl language badge in bottom-right corner of Spacebar
+                    Text(
+                        text = if (language == KeyboardLanguage.BANGLA) "অ" else "A",
+                        color = glyphColor.copy(alpha = 0.65f),
+                        fontFamily = if (language == KeyboardLanguage.BANGLA) BanglaFontFamily else InterFontFamily,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 9.dp, bottom = 5.dp)
+                    )
+                }
+                KeyType.RETURN -> {
+                    val useArrow = key.label.isEmpty() ||
+                        key.label.equals("return", ignoreCase = true) ||
+                        key.label == "↵" || key.label == "↩"
+                    if (useArrow) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardReturn,
+                            contentDescription = null,
+                            tint = glyphColor,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    } else {
+                        Text(
+                            text = key.label,
+                            color = glyphColor,
+                            fontFamily = InterFontFamily,
+                            fontSize = if (key.label.length > 4) 13.5.sp else 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                KeyType.MODE_SWITCH, KeyType.DOT_COM -> Text(
                     text = key.label,
                     color = glyphColor,
                     fontFamily = InterFontFamily,
-                    fontSize = if (key.label.length > 4) 14.sp else 15.sp,
-                    fontWeight = if (isReturnBlue) FontWeight.Medium else FontWeight.Normal
+                    fontSize = if (key.label.length > 4) 13.5.sp else 16.sp,
+                    fontWeight = FontWeight.Bold
                 )
                 KeyType.CHAR, KeyType.BANGLA_HASANTA -> {
                     val isLower = key.label.length == 1 && key.label[0].isLowerCase()
@@ -1117,9 +1132,9 @@ private fun IosKeyVisual(
                             isNumberPad -> 24.sp
                             language == KeyboardLanguage.BANGLA -> 20.sp
                             isLower -> 23.sp
-                            else -> 21.sp
+                            else -> 22.sp
                         },
-                        fontWeight = FontWeight.Normal,
+                        fontWeight = if (language == KeyboardLanguage.BANGLA) FontWeight.Medium else FontWeight.Bold,
                         modifier = Modifier.offset(y = if (isLower) (-1).dp else 0.dp)
                     )
                 }

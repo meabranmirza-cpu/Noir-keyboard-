@@ -1,5 +1,6 @@
 package com.example.ime
 
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -107,8 +108,12 @@ class KeyflowImeService : InputMethodService(),
                     onCloseOverlay = controller::closeOverlayToAlpha,
                     onClipboardPaste = controller::onClipboardItemPaste,
                     onClipboardPin = controller::toggleClipboardPin,
+                    onClipboardPinBatch = controller::setClipboardPinnedBatch,
                     onClipboardDelete = controller::deleteClipboardItem,
+                    onClipboardDeleteBatch = controller::deleteClipboardItems,
                     onClipboardClear = controller::clearUnpinnedClipboard,
+                    onClipboardCopyAgain = { text -> copyToSystemClipboard(text) },
+                    onImportSystemClipboard = { importPrimaryClipNow() },
                     onVoiceClick = controller::triggerVoiceTyping,
                     onToggleOneHanded = controller::toggleOneHandedMode,
                     onSetOneHanded = controller::setOneHandedMode,
@@ -181,6 +186,24 @@ class KeyflowImeService : InputMethodService(),
         }
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         imm?.showInputMethodPicker()
+    }
+
+    private fun copyToSystemClipboard(text: String) {
+        runCatching {
+            clipboardManager?.setPrimaryClip(ClipData.newPlainText("NOIR Clipboard", text))
+        }
+    }
+
+    private fun importPrimaryClipNow(): Boolean {
+        if (controller.uiState.value.editorContext.isPasswordOrSensitive) return false
+        return runCatching {
+            val clip = clipboardManager?.primaryClip ?: return@runCatching false
+            if (clip.itemCount <= 0) return@runCatching false
+            val text = clip.getItemAt(0).coerceToText(this)?.toString().orEmpty()
+            if (text.isBlank()) return@runCatching false
+            controller.onSystemClipboardChanged(text)
+            true
+        }.getOrDefault(false)
     }
 
     private fun launchSettingsActivity() {

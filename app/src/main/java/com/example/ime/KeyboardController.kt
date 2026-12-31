@@ -21,6 +21,7 @@ import com.example.data.ReturnAction
 import com.example.data.ShiftState
 import com.example.data.TabletLayoutMode
 import com.example.data.TextReplacementEntity
+import com.example.data.UserPatternEntity
 import com.example.ime.ui.TextEditAction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +50,7 @@ data class KeyboardUiState(
     val undoCorrection: UndoCorrection? = null,
     val currentWord: String = "",
     val clipboardItems: List<ClipboardItemEntity> = emptyList(),
+    val personalPatterns: List<UserPatternEntity> = emptyList(),
     val voiceState: VoiceState = VoiceState.Idle,
     val isCursorDragActive: Boolean = false,
     val isSelectingText: Boolean = false,
@@ -76,6 +78,16 @@ class KeyboardController(
     private var personalWords: List<PersonalWordEntity> = emptyList()
     private var replacements: List<TextReplacementEntity> = emptyList()
     private var learnedWords: List<LearnedWordEntity> = emptyList()
+    private var personalPatterns: List<UserPatternEntity> = emptyList()
+
+    private data class AcceptedSuggestionTrack(
+        val suggestion: String,
+        val previousWord: String,
+        val previousTwo: String,
+        val contextKey: String,
+        val languageTag: String
+    )
+    private var lastAcceptedSuggestion: AcceptedSuggestionTrack? = null
 
     private var lastShiftTapTime = 0L
     private var lastSpaceTapTime = 0L
@@ -116,6 +128,13 @@ class KeyboardController(
             }
         }
         scope.launch {
+            repository.personalPatterns.collect { list ->
+                personalPatterns = list
+                _uiState.update { it.copy(personalPatterns = list) }
+                refreshSuggestions()
+            }
+        }
+        scope.launch {
             voiceController.state.collect { vState ->
                 _uiState.update { it.copy(voiceState = vState) }
             }
@@ -127,10 +146,13 @@ class KeyboardController(
         val initialLayout = when (analyzed.fieldType) {
             InputFieldType.NUMBER,
             InputFieldType.PHONE,
-            InputFieldType.DECIMAL -> KeyboardLayoutMode.NUMBER_PAD
+            InputFieldType.DECIMAL,
+            InputFieldType.PIN,
+            InputFieldType.DATE_TIME -> KeyboardLayoutMode.NUMBER_PAD
             else -> KeyboardLayoutMode.ALPHA
         }
         lastSwipedWordLength = 0
+        lastAcceptedSuggestion = null
         _uiState.update {
             it.copy(
                 editorContext = analyzed,
@@ -319,15 +341,32 @@ class KeyboardController(
         )
 
         val currentWord = extractWordBeforeCursor(ic)
+        val prevWord = extractPreviousWord(ic, currentWord)
+        val prevTwo = extractPreviousTwoWords(ic, currentWord)
         ic.beginBatchEdit()
         if (isEmojiString(suggestion)) {
             ic.commitText("$suggestion ", 1)
+            lastAcceptedSuggestion = null
         } else {
             if (currentWord.isNotEmpty()) {
                 ic.deleteSurroundingText(currentWord.length, 0)
             }
             ic.commitText("$suggestion ", 1)
             learnWordIfAllowed(suggestion)
+            recordPatternIfAllowed(
+                word = suggestion,
+                previousWord = prevWord,
+                previousTwo = prevTwo,
+                acceptedDelta = 1,
+                rejectedDelta = 0
+            )
+            lastAcceptedSuggestion = AcceptedSuggestionTrack(
+                suggestion = suggestion,
+                previousWord = prevWord,
+                previousTwo = prevTwo,
+                contextKey = state.editorContext.writingContext.name,
+                languageTag = PersonalIntelligenceEngine.detectLanguageTag(suggestion, prevWord)
+            )
         }
         ic.endBatchEdit()
 
@@ -362,6 +401,10 @@ class KeyboardController(
         ic.deleteSurroundingText(deleteCount, 0)
         ic.commitText("${undo.original}$trailing", 1)
         ic.endBatchEdit()
+        val prevWord = extractPreviousWord(ic, undo.original)
+        val prevTwo = extractPreviousTwoWords(ic, undo.original)
+        recordPatternIfAllowed(undo.corrected, prevWord, prevTwo, acceptedDelta = 0, rejectedDelta = 1)
+        recordPatternIfAllowed(undo.original, prevWord, prevTwo, acceptedDelta = 1, rejectedDelta = 0)
         _uiState.update { it.copy(undoCorrection = null) }
         updateAutoCapitalization()
         refreshSuggestions()
@@ -441,6 +484,7 @@ class KeyboardController(
             hapticStrength = _uiState.value.settings.hapticStrength
         )
         commitDirectText(item.content)
+        scope.launch { repository.markClipboardUsed(item.id) }
         _uiState.update { it.copy(layoutMode = KeyboardLayoutMode.ALPHA) }
     }
 
@@ -533,12 +577,24 @@ class KeyboardController(
         scope.launch { repository.toggleClipboardPin(item.id, item.isPinned) }
     }
 
+    fun setClipboardPinnedBatch(ids: List<Int>, pinned: Boolean) {
+        scope.launch { repository.setClipboardPinnedBatch(ids, pinned) }
+    }
+
     fun deleteClipboardItem(item: ClipboardItemEntity) {
         scope.launch { repository.deleteClipboardItem(item.id) }
     }
 
+    fun deleteClipboardItems(ids: List<Int>) {
+        scope.launch { repository.deleteClipboardItems(ids) }
+    }
+
     fun clearUnpinnedClipboard() {
         scope.launch { repository.clearUnpinnedClipboard() }
+    }
+
+    fun deletePersonalPattern(id: Int) {
+        scope.launch { repository.deletePersonalPattern(id) }
     }
 
     fun onSpaceDragStart() {
@@ -726,12 +782,36 @@ class KeyboardController(
         }
 
         ic.commitText(suffix, 1)
+        val prevWord = extractPreviousWord(ic, currentWord)
+        val prevTwo = extractPreviousTwoWords(ic, currentWord)
         learnWordIfAllowed(currentWord)
+        recordPatternIfAllowed(currentWord, prevWord, prevTwo, acceptedDelta = 1, rejectedDelta = 0)
+        lastAcceptedSuggestion = null
         _uiState.update { it.copy(undoCorrection = null, pendingAutoCorrection = null) }
     }
 
     private fun handleBackspace() {
         val ic = inputConnectionProvider() ?: return
+        lastAcceptedSuggestion?.let { track ->
+            scope.launch {
+                val state = _uiState.value
+                if (state.settings.personalizedLearningEnabled &&
+                    state.editorContext.allowPersonalizedLearning &&
+                    !state.editorContext.isPasswordOrSensitive
+                ) {
+                    repository.recordPersonalPattern(
+                        contextKey = track.contextKey,
+                        patternType = if (track.previousTwo.isNotEmpty()) "TRIGRAM" else "BIGRAM",
+                        triggerKey = track.previousTwo.ifEmpty { track.previousWord },
+                        suggestion = track.suggestion,
+                        languageTag = track.languageTag,
+                        acceptedDelta = 0,
+                        rejectedDelta = 1
+                    )
+                }
+            }
+            lastAcceptedSuggestion = null
+        }
         val selected = ic.getSelectedText(0)
         if (!selected.isNullOrEmpty()) {
             ic.commitText("", 1)
@@ -767,6 +847,7 @@ class KeyboardController(
                     ReturnAction.SEND -> EditorInfo.IME_ACTION_SEND
                     ReturnAction.NEXT -> EditorInfo.IME_ACTION_NEXT
                     ReturnAction.DONE -> EditorInfo.IME_ACTION_DONE
+                    ReturnAction.DIAL -> EditorInfo.IME_ACTION_DONE
                     else -> EditorInfo.IME_ACTION_UNSPECIFIED
                 }
             )
@@ -801,7 +882,8 @@ class KeyboardController(
         val before = ic.getTextBeforeCursor(40, 0)?.toString().orEmpty()
         val shouldCap = before.isEmpty() ||
             before.endsWith("\n") ||
-            Regex("""[.!?]\s+$""").containsMatchIn(before)
+            Regex("""[.!?]\s+$""").containsMatchIn(before) ||
+            (state.editorContext.autoCapitalizeWords && before.endsWith(" "))
         _uiState.update {
             it.copy(shiftState = if (shouldCap) ShiftState.SHIFTED else ShiftState.OFF)
         }
@@ -827,7 +909,9 @@ class KeyboardController(
             learnedWords = learnedWords,
             enableAutoCorrect = state.settings.autoCorrectionEnabled && state.editorContext.allowAutoCorrect,
             enableEmojiSuggestion = state.settings.emojiSuggestionsEnabled,
-            previousTwoWords = previousTwoWords
+            previousTwoWords = previousTwoWords,
+            writingContext = state.editorContext.writingContext,
+            personalPatterns = personalPatterns
         )
 
         val candidateHint = result.suggestions.firstOrNull {
@@ -900,6 +984,68 @@ class KeyboardController(
         if (cleaned.length < 2 || cleaned.any { it.isDigit() }) return
         scope.launch {
             repository.incrementLearnedWord(cleaned, state.settings.activeLanguage.code)
+        }
+    }
+
+    private fun recordPatternIfAllowed(
+        word: String,
+        previousWord: String,
+        previousTwo: String,
+        acceptedDelta: Int,
+        rejectedDelta: Int
+    ) {
+        val state = _uiState.value
+        if (!state.settings.personalizedLearningEnabled) return
+        if (!state.editorContext.allowPersonalizedLearning) return
+        if (state.editorContext.isPasswordOrSensitive) return
+        val cleaned = word.trim()
+        if (cleaned.length < 2 || cleaned.any { it.isDigit() }) return
+        val ctxKey = state.editorContext.writingContext.name
+        val langTag = PersonalIntelligenceEngine.detectLanguageTag(cleaned, previousWord)
+        scope.launch {
+            if (cleaned.contains(' ')) {
+                repository.recordPersonalPattern(
+                    contextKey = ctxKey,
+                    patternType = "PHRASE",
+                    triggerKey = previousTwo.ifEmpty { previousWord },
+                    suggestion = cleaned,
+                    languageTag = langTag,
+                    acceptedDelta = acceptedDelta,
+                    rejectedDelta = rejectedDelta
+                )
+                return@launch
+            }
+            repository.recordPersonalPattern(
+                contextKey = ctxKey,
+                patternType = "UNIGRAM",
+                triggerKey = "",
+                suggestion = cleaned,
+                languageTag = langTag,
+                acceptedDelta = acceptedDelta,
+                rejectedDelta = rejectedDelta
+            )
+            if (previousWord.isNotEmpty()) {
+                repository.recordPersonalPattern(
+                    contextKey = ctxKey,
+                    patternType = "BIGRAM",
+                    triggerKey = previousWord,
+                    suggestion = cleaned,
+                    languageTag = langTag,
+                    acceptedDelta = acceptedDelta,
+                    rejectedDelta = rejectedDelta
+                )
+            }
+            if (previousTwo.isNotEmpty()) {
+                repository.recordPersonalPattern(
+                    contextKey = ctxKey,
+                    patternType = "TRIGRAM",
+                    triggerKey = previousTwo,
+                    suggestion = cleaned,
+                    languageTag = langTag,
+                    acceptedDelta = acceptedDelta,
+                    rejectedDelta = rejectedDelta
+                )
+            }
         }
     }
 }

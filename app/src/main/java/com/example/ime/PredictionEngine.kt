@@ -4,6 +4,8 @@ import com.example.data.KeyboardLanguage
 import com.example.data.LearnedWordEntity
 import com.example.data.PersonalWordEntity
 import com.example.data.TextReplacementEntity
+import com.example.data.UserPatternEntity
+import com.example.data.WritingContextKey
 import kotlin.math.abs
 
 data class PredictionResult(
@@ -53,7 +55,9 @@ class PredictionEngine {
         learnedWords: List<LearnedWordEntity>,
         enableAutoCorrect: Boolean,
         enableEmojiSuggestion: Boolean,
-        previousTwoWords: String = ""
+        previousTwoWords: String = "",
+        writingContext: WritingContextKey = WritingContextKey.GENERAL,
+        personalPatterns: List<UserPatternEntity> = emptyList()
     ): PredictionResult {
         val word = currentWord.trim()
         val prev = previousWord.trim().lowercase()
@@ -72,9 +76,15 @@ class PredictionEngine {
             }
         }
 
-        // 2. Empty current word -> trigram first, then bigram context-aware next-word prediction
+        // 2. Empty current word -> Personal Intelligence (learned trigrams/bigrams/phrases + Banglish) then dictionary fallback
         if (word.isEmpty()) {
-            val nextWords = if (language == KeyboardLanguage.BANGLA) {
+            val (personalNext, personalPhrase) = PersonalIntelligenceEngine.predictNextWords(
+                patterns = personalPatterns,
+                previousWord = prev,
+                previousTwoWords = prevPair,
+                contextKey = writingContext
+            )
+            val dictNext = if (language == KeyboardLanguage.BANGLA) {
                 DictionaryData.banglaTrigrams[prevPair]
                     ?: DictionaryData.banglaBigrams[prev]
                     ?: listOf("আমি", "কেমন", "ভালো")
@@ -83,14 +93,28 @@ class PredictionEngine {
                     ?: DictionaryData.englishBigrams[prev]
                     ?: listOf("I", "The", "How")
             }
+            val merged = buildList {
+                if (personalNext.isNotEmpty()) add(personalNext[0])
+                if (personalPhrase != null && personalPhrase !in this) {
+                    add(personalPhrase)
+                }
+                for (w in personalNext) {
+                    if (size >= 3) break
+                    if (w !in this) add(w)
+                }
+                for (w in dictNext) {
+                    if (size >= 3) break
+                    if (w !in this) add(w)
+                }
+            }
             val emojiHint = if (enableEmojiSuggestion) {
                 EmojiCatalog.suggestForWord(prevPair) ?: EmojiCatalog.suggestForWord(prev)
             } else null
 
-            val list = if (emojiHint != null) {
-                listOf(nextWords[0], nextWords.getOrElse(1) { nextWords[0] }, emojiHint).distinct()
+            val list = if (emojiHint != null && merged.isNotEmpty() && emojiHint !in merged) {
+                listOf(merged[0], merged.getOrElse(1) { merged[0] }, emojiHint).distinct()
             } else {
-                nextWords
+                merged
             }
             return PredictionResult(suggestions = list.take(3))
         }
@@ -127,13 +151,23 @@ class PredictionEngine {
                 .map { it.lowercase() }.toSet()
         }
 
-        // 5. Build ranked candidate pool: Personal + Learned + Bucketed Base Dictionary
+        // 5. Build ranked candidate pool: Personal + PersonalIntelligence + Learned + Bucketed Base Dictionary
         val scored = HashMap<String, Int>(24)
         for (lw in learnedWords) {
             if (lw.languageCode == effectiveLanguage.code && lw.word.lowercase().startsWith(lowerWord)) {
                 val boost = if (lw.word.lowercase() in contextBoostSet) 260 else 0
                 scored[lw.word] = 950 + (lw.frequency * 25).coerceAtMost(520) + boost
             }
+        }
+        val personalBoosts = PersonalIntelligenceEngine.boostPrefixMatches(
+            patterns = personalPatterns,
+            currentPrefix = lowerWord,
+            previousWord = prev,
+            contextKey = writingContext
+        )
+        for ((pWord, boostPts) in personalBoosts) {
+            val existing = scored[pWord] ?: 900
+            scored[pWord] = existing + boostPts
         }
         for (pw in personalWords) {
             if (pw.word.lowercase().startsWith(lowerWord)) {
@@ -164,15 +198,18 @@ class PredictionEngine {
             .distinct()
 
         val isPersonalExact = personalWords.any { it.word.equals(word, ignoreCase = true) }
+        val isBanglish = effectiveLanguage == KeyboardLanguage.ENGLISH &&
+            (PersonalIntelligenceEngine.isLikelyBanglishWord(word) ||
+                PersonalIntelligenceEngine.isLikelyBanglishWord(prev))
         val isBaseExact = if (effectiveLanguage == KeyboardLanguage.BANGLA) {
             word in banglaExact
         } else {
             lowerWord in englishLowerExact
         }
 
-        // 6. Autocorrect & Spelling Similarity check
+        // 6. Autocorrect & Spelling Similarity check (protect Banglish words from English corruption)
         var correction: String? = null
-        val fuzzySuggestion: String? = if (!isPersonalExact && !isBaseExact && word.length >= 3) {
+        val fuzzySuggestion: String? = if (!isPersonalExact && !isBaseExact && !isBanglish && word.length >= 3) {
             if (effectiveLanguage == KeyboardLanguage.ENGLISH) {
                 findClosestEnglishWord(lowerWord, contextBoostSet)?.let(::matchCase)
             } else {
@@ -180,7 +217,7 @@ class PredictionEngine {
             }
         } else null
 
-        if (enableAutoCorrect && effectiveLanguage == KeyboardLanguage.ENGLISH && !isPersonalExact) {
+        if (enableAutoCorrect && effectiveLanguage == KeyboardLanguage.ENGLISH && !isPersonalExact && !isBanglish) {
             val typo = DictionaryData.commonTypos[lowerWord]
             if (typo != null && typo != word) {
                 correction = if (typo.startsWith("I") || typo == "I") typo else matchCase(typo)

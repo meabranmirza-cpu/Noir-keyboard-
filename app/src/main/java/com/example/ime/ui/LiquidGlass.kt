@@ -96,6 +96,8 @@ fun resolveGlassMaterial(
             (baseKeyOpacity - baseTransparency * 0.12f).coerceIn(0.70f, 0.90f)
         effectiveStyle == GlassStyle.SUBTLE_GLASS ->
             (baseKeyOpacity - baseTransparency * 0.08f).coerceIn(0.78f, 0.96f)
+        preset == KeyboardThemePreset.LIQUID_GLASS && !effectiveDark ->
+            (baseKeyOpacity.coerceAtLeast(0.95f) - baseTransparency * 0.03f).coerceIn(0.92f, 0.99f)
         else ->
             (baseKeyOpacity - baseTransparency * 0.14f).coerceIn(0.68f, 0.94f)
     }
@@ -207,9 +209,9 @@ fun resolveGlassMaterial(
                 listOf(Color(0xFFD1D3D9), Color(0xFFD1D3D9))
             } else {
                 listOf(
-                    Color(0xFFE8EBF2).copy(alpha = (backgroundAlpha + 0.03f).coerceAtMost(0.97f)),
-                    Color(0xFFD6DAE3).copy(alpha = backgroundAlpha),
-                    Color(0xFFC9CED9).copy(alpha = (backgroundAlpha + 0.05f).coerceAtMost(0.99f))
+                    Color(0xFFC7CBD1).copy(alpha = (backgroundAlpha + 0.04f).coerceAtMost(0.99f)),
+                    Color(0xFFC4C8CE).copy(alpha = (backgroundAlpha + 0.04f).coerceAtMost(0.99f)),
+                    Color(0xFFC0C5CC).copy(alpha = (backgroundAlpha + 0.05f).coerceAtMost(1.0f))
                 )
             }
         }
@@ -372,7 +374,8 @@ fun Modifier.liquidKeySheen(
         }
 
         // Subtle convex bottom inner shading for physical keycap curvature
-        val bottomShade = if (isPressed) 0.03f else if (material.isDark) 0.16f else 0.055f
+        val isMinimalPearl = material.preset == KeyboardThemePreset.LIQUID_GLASS && !material.isDark
+        val bottomShade = if (isPressed) 0.03f else if (material.isDark) 0.16f else if (isMinimalPearl) 0.03f else 0.055f
         drawRoundRect(
             brush = Brush.verticalGradient(
                 colors = listOf(
@@ -386,7 +389,7 @@ fun Modifier.liquidKeySheen(
         )
 
         // Hairline specular bevel rim
-        val rimAlpha = (material.reflectionAlpha * if (isPressed) 0.88f else if (isSpecialKey) 0.38f else 0.54f)
+        val rimAlpha = (material.reflectionAlpha * if (isPressed) 0.88f else if (isMinimalPearl) 0.36f else if (isSpecialKey) 0.38f else 0.54f)
             .coerceIn(0f, 0.72f)
         if (rimAlpha > 0.03f) {
             drawRoundRect(
@@ -394,13 +397,13 @@ fun Modifier.liquidKeySheen(
                     listOf(
                         Color.White.copy(alpha = rimAlpha),
                         Color.White.copy(alpha = rimAlpha * 0.16f),
-                        Color.Black.copy(alpha = if (material.isDark) 0.24f else 0.09f)
+                        Color.Black.copy(alpha = if (material.isDark) 0.24f else if (isMinimalPearl) 0.05f else 0.09f)
                     )
                 ),
                 topLeft = Offset(0.55f, 0.55f),
                 size = Size((size.width - 1.1f).coerceAtLeast(0f), (size.height - 1.1f).coerceAtLeast(0f)),
                 cornerRadius = corner,
-                style = Stroke(width = if (isPressed) 1.4f else 1.05f)
+                style = Stroke(width = if (isPressed) 1.4f else 0.9f)
             )
         }
     } else if (showAmoledBorder || material.highContrast) {

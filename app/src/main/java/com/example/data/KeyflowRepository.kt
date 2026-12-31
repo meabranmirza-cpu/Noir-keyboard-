@@ -14,6 +14,7 @@ class KeyflowRepository private constructor(context: Context) {
     val textReplacements: Flow<List<TextReplacementEntity>> = dao.observeTextReplacements()
     val clipboardItems: Flow<List<ClipboardItemEntity>> = dao.observeClipboardItems()
     val learnedWords: Flow<List<LearnedWordEntity>> = dao.observeLearnedWords()
+    val personalPatterns: Flow<List<UserPatternEntity>> = dao.observePersonalPatterns()
 
     suspend fun ensureDefaultReplacements() {
         val existing = dao.observeTextReplacements().first()
@@ -80,29 +81,46 @@ class KeyflowRepository private constructor(context: Context) {
 
     suspend fun deleteTextReplacement(id: Int) = dao.deleteTextReplacementById(id)
 
+    // Safe, pin-preserving clipboard persistence
     suspend fun recordClipboardText(rawText: String, maxItems: Int) {
         val text = rawText.trim()
-        if (text.isEmpty() || text.length > 4000) return
-        dao.insertClipboardItem(
-            ClipboardItemEntity(
+        if (text.isEmpty() || text.length > 8000) return
+        val contentType = classifyClipboardContent(text)
+        runCatching {
+            dao.upsertClipboardPreservePin(
                 content = text,
-                isPinned = false,
-                createdAt = System.currentTimeMillis()
+                contentType = contentType,
+                now = System.currentTimeMillis(),
+                keepUnpinnedCount = maxItems.coerceIn(5, 200)
             )
-        )
-        dao.trimClipboardItems(maxItems)
+        }
     }
 
-    suspend fun toggleClipboardPin(id: Int, currentlyPinned: Boolean) =
-        dao.setClipboardPinned(id, !currentlyPinned)
+    suspend fun markClipboardUsed(id: Int) {
+        runCatching { dao.markClipboardUsed(id, System.currentTimeMillis()) }
+    }
+
+    suspend fun toggleClipboardPin(id: Int, currentlyPinned: Boolean) {
+        val nextPinned = !currentlyPinned
+        dao.setClipboardPinned(id, nextPinned, if (nextPinned) System.currentTimeMillis() else 0L)
+    }
+
+    suspend fun setClipboardPinnedBatch(ids: List<Int>, pinned: Boolean) {
+        if (ids.isEmpty()) return
+        dao.setClipboardPinnedBatch(ids, pinned, if (pinned) System.currentTimeMillis() else 0L)
+    }
 
     suspend fun deleteClipboardItem(id: Int) = dao.deleteClipboardItemById(id)
+    suspend fun deleteClipboardItems(ids: List<Int>) {
+        if (ids.isEmpty()) return
+        dao.deleteClipboardItemsByIds(ids)
+    }
     suspend fun clearUnpinnedClipboard() = dao.clearUnpinnedClipboardItems()
     suspend fun clearAllClipboard() = dao.clearAllClipboardItems()
 
     suspend fun incrementLearnedWord(word: String, languageCode: String) {
         val normalized = word.trim()
-        if (normalized.length < 2 || normalized.length > 32) return
+        if (normalized.length < 2 || normalized.length > 36) return
         val existing = dao.getLearnedWord(normalized, languageCode)
         dao.insertLearnedWord(
             LearnedWordEntity(
@@ -115,7 +133,38 @@ class KeyflowRepository private constructor(context: Context) {
         )
     }
 
-    suspend fun clearLearnedWords() = dao.clearLearnedWords()
+    suspend fun recordPersonalPattern(
+        contextKey: String,
+        patternType: String,
+        triggerKey: String,
+        suggestion: String,
+        languageTag: String,
+        acceptedDelta: Int = 1,
+        rejectedDelta: Int = 0
+    ) {
+        val cleanTrigger = triggerKey.trim().lowercase()
+        val cleanSug = suggestion.trim()
+        if (cleanSug.isEmpty() || cleanSug.length > 80) return
+        runCatching {
+            dao.recordPersonalPattern(
+                contextKey = contextKey,
+                patternType = patternType,
+                triggerKey = cleanTrigger,
+                suggestion = cleanSug,
+                languageTag = languageTag,
+                acceptedDelta = acceptedDelta,
+                rejectedDelta = rejectedDelta,
+                now = System.currentTimeMillis()
+            )
+        }
+    }
+
+    suspend fun deletePersonalPattern(id: Int) = dao.deletePersonalPatternById(id)
+
+    suspend fun clearLearnedWords() {
+        dao.clearLearnedWords()
+        dao.clearPersonalPatterns()
+    }
 
     suspend fun resetAllPreferences() {
         prefs.resetAll()
@@ -124,6 +173,7 @@ class KeyflowRepository private constructor(context: Context) {
     suspend fun clearAllLocalData() {
         dao.clearAllClipboardItems()
         dao.clearLearnedWords()
+        dao.clearPersonalPatterns()
         dao.clearPersonalWords()
         dao.clearTextReplacements()
         prefs.resetAll()
@@ -132,6 +182,18 @@ class KeyflowRepository private constructor(context: Context) {
     companion object {
         @Volatile
         private var INSTANCE: KeyflowRepository? = null
+
+        fun classifyClipboardContent(text: String): String {
+            val trimmed = text.trim()
+            return when {
+                trimmed.startsWith("http://", true) ||
+                    trimmed.startsWith("https://", true) ||
+                    trimmed.startsWith("www.", true) -> "URL"
+                Regex("""^[^@\s]+@[^@\s]+\.[^@\s]+$""").matches(trimmed) -> "EMAIL"
+                Regex("""^[+]?[\d\s\-()./]{4,24}$""").matches(trimmed) -> "NUMBER"
+                else -> "TEXT"
+            }
+        }
 
         fun getInstance(context: Context): KeyflowRepository {
             return INSTANCE ?: synchronized(this) {

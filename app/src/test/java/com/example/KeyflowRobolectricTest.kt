@@ -65,4 +65,73 @@ class KeyflowRobolectricTest {
         }
         assertEquals(InputFieldType.DECIMAL, InputTypeAnalyzer.analyze(decimalInfo).fieldType)
     }
+
+    @Test
+    fun inputTypeAnalyzerCoversPinVisiblePasswordDateTimeAndPersonName() {
+        val pin = InputTypeAnalyzer.analyze(EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        })
+        assertEquals(InputFieldType.PIN, pin.fieldType)
+        assertTrue(pin.isPasswordOrSensitive)
+        assertFalse(pin.allowSuggestions)
+        assertFalse(pin.allowPersonalizedLearning)
+
+        val visiblePwd = InputTypeAnalyzer.analyze(EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        })
+        assertEquals(InputFieldType.VISIBLE_PASSWORD, visiblePwd.fieldType)
+        assertTrue(visiblePwd.isPasswordOrSensitive)
+        assertFalse(visiblePwd.allowAutoCorrect)
+
+        val dt = InputTypeAnalyzer.analyze(EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_DATETIME
+        })
+        assertEquals(InputFieldType.DATE_TIME, dt.fieldType)
+
+        val person = InputTypeAnalyzer.analyze(EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PERSON_NAME
+        })
+        assertEquals(InputFieldType.PERSON_NAME, person.fieldType)
+        assertTrue(person.autoCapitalizeWords)
+
+        val phoneDial = InputTypeAnalyzer.analyze(EditorInfo().apply {
+            inputType = InputType.TYPE_CLASS_PHONE
+        })
+        assertEquals(ReturnAction.DIAL, phoneDial.returnAction)
+    }
+
+    @Test
+    fun pinnedClipboardItemsSurviveOverflowDuplicateCopyAndClearUnpinned() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(context, com.example.data.AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val dao = db.keyflowDao()
+            val now = 1_700_000_000_000L
+
+            // 1. Save an important item and pin it permanently
+            dao.upsertClipboardPreservePin("IMPORTANT_PINNED_ADDRESS", "TEXT", now, keepUnpinnedCount = 10)
+            val initial = dao.getClipboardByContent("IMPORTANT_PINNED_ADDRESS")!!
+            dao.setClipboardPinned(initial.id, pinned = true, pinnedAt = now + 10)
+
+            // 2. Overflow recent history with 30 new unpinned items (max recent = 10)
+            for (i in 1..30) {
+                dao.upsertClipboardPreservePin("Recent item #$i", "TEXT", now + 100 + i, keepUnpinnedCount = 10)
+            }
+
+            // 3. Re-copy the exact same pinned content -> must remain pinned!
+            dao.upsertClipboardPreservePin("IMPORTANT_PINNED_ADDRESS", "TEXT", now + 500, keepUnpinnedCount = 10)
+            val afterDup = dao.getClipboardByContent("IMPORTANT_PINNED_ADDRESS")!!
+            assertTrue("Duplicate copy must NEVER unpin a pinned clip", afterDup.isPinned)
+
+            // 4. Clear all unpinned clips -> pinned clip must remain intact!
+            dao.clearUnpinnedClipboardItems()
+            val remaining = dao.getClipboardByContent("IMPORTANT_PINNED_ADDRESS")
+            assertEquals("IMPORTANT_PINNED_ADDRESS", remaining?.content)
+            assertTrue(remaining?.isPinned == true)
+        } finally {
+            db.close()
+        }
+    }
 }

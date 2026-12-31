@@ -64,6 +64,7 @@ import com.example.data.KeyboardSettings
 import com.example.data.OneHandedMode
 import com.example.data.PersonalWordEntity
 import com.example.data.TextReplacementEntity
+import com.example.data.UserPatternEntity
 import com.example.ime.PreviewEditorController
 import com.example.ime.ui.KeyboardSurface
 import kotlin.math.roundToInt
@@ -518,6 +519,11 @@ fun ClipboardSettingsScreen(
     onClearAll: () -> Unit,
     onBack: () -> Unit
 ) {
+    var pendingDeletePinned by remember { mutableStateOf<ClipboardItemEntity?>(null) }
+    var confirmClearAll by remember { mutableStateOf(false) }
+    val pinnedItems = remember(items) { items.filter { it.isPinned } }
+    val recentItems = remember(items) { items.filter { !it.isPinned } }
+
     SubScreenScaffold(title = "Clipboard History", onBack = onBack) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
@@ -528,28 +534,69 @@ fun ClipboardSettingsScreen(
                 IosGroupedCard {
                     IosToggleRow(
                         title = "Save Clipboard History",
-                        subtitle = "Ignored automatically inside password fields",
+                        subtitle = "Ignored automatically inside sensitive & password fields",
                         checked = settings.clipboardHistoryEnabled,
                         onCheckedChange = onToggleEnabled
                     )
                     IosRowDivider()
                     IosSliderRow(
-                        title = "Max Saved Clips",
+                        title = "Max Recent (Unpinned) Clips",
                         valueLabel = "${settings.clipboardMaxItems}",
                         value = settings.clipboardMaxItems.toFloat(),
                         valueRange = 5f..50f,
                         onValueChange = { onSetMaxItems(it.roundToInt()) }
                     )
                 }
+                IosSectionFooter("Pinned clips are stored permanently and are never trimmed, expired, or removed by Clear Unpinned.")
+            }
+
+            if (pinnedItems.isNotEmpty()) {
+                item {
+                    IosSectionHeader("Pinned Permanently (${pinnedItems.size})")
+                    IosGroupedCard {
+                        pinnedItems.forEachIndexed { idx, item ->
+                            if (idx > 0) IosRowDivider()
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = item.content,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(onClick = { onTogglePin(item) }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PushPin,
+                                        contentDescription = "Unpin",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                IconButton(onClick = { pendingDeletePinned = item }) {
+                                    Icon(
+                                        Icons.Outlined.DeleteOutline,
+                                        contentDescription = "Delete pinned clip",
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             item {
-                IosSectionHeader("Saved Clips (${items.size})")
-                if (items.isEmpty()) {
+                IosSectionHeader("Recent Clips (${recentItems.size})")
+                if (recentItems.isEmpty() && pinnedItems.isEmpty()) {
                     IosSectionFooter("No local clips saved yet. Copied text stays strictly on this device.")
-                } else {
+                } else if (recentItems.isNotEmpty()) {
                     IosGroupedCard {
-                        items.forEachIndexed { idx, item ->
+                        recentItems.forEachIndexed { idx, item ->
                             if (idx > 0) IosRowDivider()
                             Row(
                                 modifier = Modifier
@@ -566,9 +613,9 @@ fun ClipboardSettingsScreen(
                                 )
                                 IconButton(onClick = { onTogglePin(item) }) {
                                     Icon(
-                                        imageVector = if (item.isPinned) Icons.Rounded.PushPin else Icons.Outlined.PushPin,
-                                        contentDescription = if (item.isPinned) "Unpin" else "Pin",
-                                        tint = if (item.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        imageVector = Icons.Outlined.PushPin,
+                                        contentDescription = "Pin permanently",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 IconButton(onClick = { onDeleteItem(item.id) }) {
@@ -581,6 +628,9 @@ fun ClipboardSettingsScreen(
                             }
                         }
                     }
+                }
+
+                if (items.isNotEmpty()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -588,9 +638,9 @@ fun ClipboardSettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         TextButton(onClick = onClearUnpinned, modifier = Modifier.weight(1f)) {
-                            Text("Clear Unpinned")
+                            Text("Clear Recent")
                         }
-                        TextButton(onClick = onClearAll, modifier = Modifier.weight(1f)) {
+                        TextButton(onClick = { confirmClearAll = true }, modifier = Modifier.weight(1f)) {
                             Text("Clear All", color = MaterialTheme.colorScheme.error)
                         }
                     }
@@ -598,10 +648,55 @@ fun ClipboardSettingsScreen(
             }
         }
     }
+
+    pendingDeletePinned?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDeletePinned = null },
+            title = { Text("Delete Pinned Clip?") },
+            text = { Text("This clip is permanently pinned. Delete it anyway?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteItem(target.id)
+                        pendingDeletePinned = null
+                    }
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeletePinned = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (confirmClearAll) {
+        AlertDialog(
+            onDismissRequest = { confirmClearAll = false },
+            title = { Text("Clear All Clips Including Pinned?") },
+            text = { Text("This removes all saved recent AND permanently pinned clipboard entries.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onClearAll()
+                        confirmClearAll = false
+                    }
+                ) {
+                    Text("Clear All", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearAll = false }) { Text("Cancel") }
+            }
+        )
+    }
 }
 
 @Composable
 fun PrivacyScreen(
+    personalPatterns: List<UserPatternEntity> = emptyList(),
+    onDeletePersonalPattern: (Int) -> Unit = {},
+    onClearLearnedPatterns: () -> Unit = {},
     onClearAllLocalData: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -624,7 +719,7 @@ fun PrivacyScreen(
                     PrivacyInfoRow(
                         icon = Icons.Rounded.Security,
                         title = "Local Storage Only",
-                        body = "Personal dictionary, text replacements, learned words, and clipboard items stay inside this device's private database. Android backups are disabled."
+                        body = "Personal dictionary, text replacements, learned patterns, and clipboard items stay inside this device's private database. Android backups are disabled."
                     )
                     IosRowDivider()
                     PrivacyInfoRow(
@@ -632,6 +727,55 @@ fun PrivacyScreen(
                         title = "Optional Microphone Permission",
                         body = "RECORD_AUDIO is only used when you tap the mic button for Android SpeechRecognizer dictation. Everything else works without it."
                     )
+                }
+            }
+
+            item {
+                IosSectionHeader("Personal Writing Intelligence (${personalPatterns.size})")
+                if (personalPatterns.isEmpty()) {
+                    IosSectionFooter("Learned words, phrases, and Banglish habits stay strictly on this device. Password and PIN fields are never learned.")
+                } else {
+                    IosGroupedCard {
+                        personalPatterns.take(25).forEachIndexed { idx, p ->
+                            if (idx > 0) IosRowDivider()
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (p.triggerKey.isNotEmpty()) "${p.triggerKey} → ${p.suggestion}" else p.suggestion,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${p.contextKey} • ${p.languageTag} • +${p.acceptedCount} / -${p.rejectedCount}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(onClick = { onDeletePersonalPattern(p.id) }) {
+                                    Icon(
+                                        Icons.Outlined.DeleteOutline,
+                                        contentDescription = "Delete pattern",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = onClearLearnedPatterns) {
+                            Text("Reset Learned Patterns")
+                        }
+                    }
                 }
             }
 

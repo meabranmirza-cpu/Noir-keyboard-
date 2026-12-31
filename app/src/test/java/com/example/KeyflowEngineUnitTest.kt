@@ -574,4 +574,85 @@ class KeyflowEngineUnitTest {
         assertTrue(EmojiCatalog.search("ভালোবাসা").any { it.emoji == "❤️" })
         assertTrue(EmojiCatalog.search("doctor").any { it.emoji == "🧑‍⚕️" || it.emoji == "👨‍⚕️" || it.emoji == "👩‍⚕️" })
     }
+
+    @Test
+    fun personalIntelligenceProtectsBanglishAndRanksContextPatterns() {
+        // Banglish words must NOT be aggressively autocorrected to English words
+        listOf("ami", "valo", "kivabe", "tumi", "dhonnobad").forEach { word ->
+            val res = predictor.predict(
+                language = KeyboardLanguage.ENGLISH,
+                currentWord = word,
+                previousWord = "",
+                personalWords = emptyList(),
+                replacements = emptyList(),
+                learnedWords = emptyList(),
+                enableAutoCorrect = true,
+                enableEmojiSuggestion = false
+            )
+            assertNull("Banglish word '$word' should not be autocorrected to '${res.autoCorrection}'", res.autoCorrection)
+        }
+
+        // Learned context-separated trigram + rejection demotion
+        val patterns = listOf(
+            com.example.data.UserPatternEntity(
+                contextKey = com.example.data.WritingContextKey.CHAT.name,
+                patternType = "TRIGRAM",
+                triggerKey = "ami chai",
+                suggestion = "ekhon",
+                languageTag = "banglish",
+                acceptedCount = 8,
+                rejectedCount = 0
+            ),
+            com.example.data.UserPatternEntity(
+                contextKey = com.example.data.WritingContextKey.CHAT.name,
+                patternType = "TRIGRAM",
+                triggerKey = "ami chai",
+                suggestion = "rejectedword",
+                languageTag = "banglish",
+                acceptedCount = 1,
+                rejectedCount = 5
+            )
+        )
+        val chatPred = predictor.predict(
+            language = KeyboardLanguage.ENGLISH,
+            currentWord = "",
+            previousWord = "chai",
+            personalWords = emptyList(),
+            replacements = emptyList(),
+            learnedWords = emptyList(),
+            enableAutoCorrect = true,
+            enableEmojiSuggestion = false,
+            previousTwoWords = "ami chai",
+            writingContext = com.example.data.WritingContextKey.CHAT,
+            personalPatterns = patterns
+        )
+        assertEquals("ekhon", chatPred.suggestions.firstOrNull())
+        assertTrue("Rejected pattern should not appear", !chatPred.suggestions.contains("rejectedword"))
+    }
+
+    @Test
+    fun dateTimePadAndUrlAlternatesExposeSmartKeys() {
+        val dtRows = EnglishLayouts.numberPadRows(isPhone = false, isDecimal = false, isDateTime = true)
+        val dtLabels = dtRows.flatten().map { it.output }
+        assertTrue(dtLabels.contains("/"))
+        assertTrue(
+            "All non-backspace date/time pad keys should use light keycaps",
+            dtRows.flatten().filter { it.type != com.example.ime.KeyType.BACKSPACE }.none { it.isDarkKey }
+        )
+
+        val pearlGlass = com.example.ime.ui.resolveGlassMaterial(
+            com.example.data.KeyboardSettings(
+                activeThemePreset = com.example.data.KeyboardThemePreset.LIQUID_GLASS,
+                glassStyle = com.example.data.GlassStyle.LIQUID_GLASS
+            ),
+            isDark = false
+        )
+        val pearlColors = com.example.ime.ui.resolveKeyboardColors(pearlGlass)
+        assertEquals(pearlColors.keyBg, pearlColors.specialKeyBg)
+
+        val urlRows = EnglishLayouts.alphaRows(ShiftState.OFF, InputFieldType.URL, ReturnAction.GO, false, true)
+        val slashKey = urlRows.flatten().firstOrNull { it.output == "/" }
+        assertNotNull(slashKey)
+        assertTrue(slashKey!!.alternates.contains(":"))
+    }
 }

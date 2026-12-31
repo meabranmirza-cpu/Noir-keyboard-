@@ -220,7 +220,10 @@ fun CandidateBar(
                     label = "candidate_bar"
                 ) { list ->
                     Row(
-                        modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight()
+                            .padding(horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         list.take(3).forEachIndexed { index, suggestion ->
@@ -228,7 +231,7 @@ fun CandidateBar(
                                 Box(
                                     modifier = Modifier
                                         .width(1.dp)
-                                        .height(22.dp)
+                                        .height(24.dp)
                                         .background(colors.candidateDivider)
                                 )
                             }
@@ -243,7 +246,7 @@ fun CandidateBar(
                                     .weight(1f)
                                     .fillMaxHeight()
                                     .clickable { onSuggestionClick(suggestion) }
-                                    .padding(horizontal = 4.dp)
+                                    .padding(horizontal = 6.dp)
                                     .testTag("suggestion_slot_$index")
                                     .semantics {
                                         role = Role.Button
@@ -253,42 +256,12 @@ fun CandidateBar(
                             ) {
                                 Text(
                                     text = displayText,
-                                    color = if (isInlineMatch) colors.accent else colors.keyText.copy(alpha = if (index == 1) 1f else 0.90f),
+                                    color = if (isInlineMatch) colors.accent else colors.keyText,
                                     fontFamily = barFont,
-                                    fontSize = 15.sp,
-                                    fontWeight = if (index == 1) FontWeight.SemiBold else FontWeight.Normal,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        if (showToolbar) {
-                            Box(
-                                modifier = Modifier
-                                    .width(1.dp)
-                                    .height(22.dp)
-                                    .background(colors.candidateDivider)
-                            )
-                            ToolbarIconButton(
-                                contentDescription = "Text editing tools",
-                                onClick = onTextEditClick
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Edit,
-                                    contentDescription = null,
-                                    tint = colors.secondaryText,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                            }
-                            ToolbarIconButton(
-                                contentDescription = if (isPasswordField) "Settings" else "Clipboard",
-                                onClick = if (isPasswordField) onSettingsClick else onClipboardClick
-                            ) {
-                                Icon(
-                                    imageVector = if (isPasswordField) Icons.Outlined.Settings else Icons.Outlined.ContentPaste,
-                                    contentDescription = null,
-                                    tint = colors.secondaryText,
-                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }

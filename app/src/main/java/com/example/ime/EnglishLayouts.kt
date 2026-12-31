@@ -180,11 +180,16 @@ object EnglishLayouts {
         return listOf(row1, row2, row3, row4)
     }
 
-    fun numberPadRows(isPhone: Boolean, isDecimal: Boolean): List<List<KeySpec>> {
+    fun numberPadRows(
+        isPhone: Boolean,
+        isDecimal: Boolean,
+        isDateTime: Boolean = false
+    ): List<List<KeySpec>> {
         val bottomLeft = when {
-            isPhone -> KeySpec(id = "pad_star", label = "+", output = "+", weight = 1f, isDarkKey = true, alternates = listOf("*", "#", ";"))
-            isDecimal -> KeySpec(id = "pad_dot", label = ".", output = ".", weight = 1f, isDarkKey = true)
-            else -> KeySpec(id = "pad_dash", label = "-", output = "-", weight = 1f, isDarkKey = true)
+            isPhone -> KeySpec(id = "pad_star", label = "+", output = "+", weight = 1f, isDarkKey = false, alternates = listOf("*", "#", ";"))
+            isDecimal -> KeySpec(id = "pad_dot", label = ".", output = ".", weight = 1f, isDarkKey = false)
+            isDateTime -> KeySpec(id = "pad_sep", label = "/", output = "/", weight = 1f, isDarkKey = false, alternates = listOf(":", "-", "."))
+            else -> KeySpec(id = "pad_dash", label = "-", output = "-", weight = 1f, isDarkKey = false)
         }
         return listOf(
             listOf(
@@ -244,7 +249,7 @@ object EnglishLayouts {
             }
             InputFieldType.URL -> {
                 add(KeySpec(id = "dot_url", label = ".", output = ".", weight = 0.86f, alternates = listOf(".com", ".org", ".net", ".bd")))
-                add(KeySpec(id = "slash_url", label = "/", output = "/", weight = 0.78f))
+                add(KeySpec(id = "slash_url", label = "/", output = "/", weight = 0.78f, alternates = listOf(":", "https://", "www.", "-")))
                 add(
                     KeySpec(
                         id = "dotcom",

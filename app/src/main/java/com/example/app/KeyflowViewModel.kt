@@ -14,6 +14,7 @@ import com.example.data.KeyflowRepository
 import com.example.data.OneHandedMode
 import com.example.data.PersonalWordEntity
 import com.example.data.TextReplacementEntity
+import com.example.data.UserPatternEntity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -49,6 +50,12 @@ class KeyflowViewModel(application: Application) : AndroidViewModel(application)
     )
 
     val clipboardItems: StateFlow<List<ClipboardItemEntity>> = repo.clipboardItems.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    val personalPatterns: StateFlow<List<UserPatternEntity>> = repo.personalPatterns.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
@@ -235,8 +242,24 @@ class KeyflowViewModel(application: Application) : AndroidViewModel(application)
         repo.toggleClipboardPin(item.id, item.isPinned)
     }
 
+    fun setClipboardPinnedBatch(ids: List<Int>, pinned: Boolean) = viewModelScope.launch {
+        repo.setClipboardPinnedBatch(ids, pinned)
+    }
+
+    fun importClipboardText(text: String) = viewModelScope.launch {
+        repo.recordClipboardText(text, settings.value.clipboardMaxItems)
+    }
+
     fun deleteClipboardItem(id: Int) = viewModelScope.launch {
         repo.deleteClipboardItem(id)
+    }
+
+    fun deleteClipboardItems(ids: List<Int>) = viewModelScope.launch {
+        repo.deleteClipboardItems(ids)
+    }
+
+    fun deletePersonalPattern(id: Int) = viewModelScope.launch {
+        repo.deletePersonalPattern(id)
     }
 
     fun clearUnpinnedClipboard() = viewModelScope.launch {

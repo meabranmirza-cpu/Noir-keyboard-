@@ -17,6 +17,8 @@ import com.example.data.PersonalWordEntity
 import com.example.data.ReturnAction
 import com.example.data.ShiftState
 import com.example.data.TextReplacementEntity
+import com.example.data.UserPatternEntity
+import com.example.data.WritingContextKey
 import com.example.ime.ui.TextEditAction
 
 /**
@@ -38,10 +40,13 @@ class PreviewEditorController(
         private set
 
     var layoutMode by mutableStateOf(
-        if (initialFieldType == InputFieldType.PHONE || initialFieldType == InputFieldType.NUMBER || initialFieldType == InputFieldType.DECIMAL) {
-            KeyboardLayoutMode.NUMBER_PAD
-        } else {
-            KeyboardLayoutMode.ALPHA
+        when (initialFieldType) {
+            InputFieldType.PHONE,
+            InputFieldType.NUMBER,
+            InputFieldType.DECIMAL,
+            InputFieldType.PIN,
+            InputFieldType.DATE_TIME -> KeyboardLayoutMode.NUMBER_PAD
+            else -> KeyboardLayoutMode.ALPHA
         }
     )
         private set
@@ -87,17 +92,20 @@ class PreviewEditorController(
     private var personalWords: List<PersonalWordEntity> = emptyList()
     private var replacements: List<TextReplacementEntity> = emptyList()
     private var learnedWords: List<LearnedWordEntity> = emptyList()
+    private var personalPatterns: List<UserPatternEntity> = emptyList()
 
     fun syncConfig(
         settings: KeyboardSettings,
         personalWords: List<PersonalWordEntity> = emptyList(),
         replacements: List<TextReplacementEntity> = emptyList(),
-        learnedWords: List<LearnedWordEntity> = emptyList()
+        learnedWords: List<LearnedWordEntity> = emptyList(),
+        personalPatterns: List<UserPatternEntity> = emptyList()
     ) {
         this.currentSettings = settings
         this.personalWords = personalWords
         this.replacements = replacements
         this.learnedWords = learnedWords
+        this.personalPatterns = personalPatterns
         if (activeLanguage !in settings.enabledLanguages) {
             activeLanguage = settings.enabledLanguages.firstOrNull() ?: KeyboardLanguage.ENGLISH
         }
@@ -114,7 +122,11 @@ class PreviewEditorController(
     fun setEditorFieldType(type: InputFieldType) {
         fieldType = type
         layoutMode = when (type) {
-            InputFieldType.NUMBER, InputFieldType.PHONE, InputFieldType.DECIMAL -> KeyboardLayoutMode.NUMBER_PAD
+            InputFieldType.NUMBER,
+            InputFieldType.PHONE,
+            InputFieldType.DECIMAL,
+            InputFieldType.PIN,
+            InputFieldType.DATE_TIME -> KeyboardLayoutMode.NUMBER_PAD
             else -> KeyboardLayoutMode.ALPHA
         }
         undoCorrection = null
@@ -136,19 +148,30 @@ class PreviewEditorController(
         settings: KeyboardSettings,
         clipboardItems: List<ClipboardItemEntity>
     ): KeyboardUiState {
+        val isSensitive = fieldType == InputFieldType.PASSWORD ||
+            fieldType == InputFieldType.VISIBLE_PASSWORD ||
+            fieldType == InputFieldType.PIN
         val ctx = EditorContext(
             fieldType = fieldType,
             returnAction = when (fieldType) {
                 InputFieldType.EMAIL -> ReturnAction.NEXT
                 InputFieldType.URL -> ReturnAction.GO
-                InputFieldType.SEARCH -> ReturnAction.SEARCH
+                InputFieldType.SEARCH, InputFieldType.WEB_SEARCH -> ReturnAction.SEARCH
+                InputFieldType.PHONE -> ReturnAction.DIAL
                 else -> ReturnAction.RETURN
             },
-            isPasswordOrSensitive = fieldType == InputFieldType.PASSWORD,
-            allowSuggestions = fieldType == InputFieldType.TEXT || fieldType == InputFieldType.MULTI_LINE,
-            allowAutoCapitalize = fieldType == InputFieldType.TEXT || fieldType == InputFieldType.MULTI_LINE,
-            allowAutoCorrect = fieldType == InputFieldType.TEXT || fieldType == InputFieldType.MULTI_LINE,
-            allowPersonalizedLearning = false
+            isPasswordOrSensitive = isSensitive,
+            allowSuggestions = !isSensitive && fieldType in setOf(InputFieldType.TEXT, InputFieldType.MULTI_LINE, InputFieldType.SEARCH, InputFieldType.WEB_SEARCH),
+            allowAutoCapitalize = !isSensitive && fieldType in setOf(InputFieldType.TEXT, InputFieldType.MULTI_LINE, InputFieldType.PERSON_NAME),
+            autoCapitalizeWords = fieldType == InputFieldType.PERSON_NAME,
+            allowAutoCorrect = !isSensitive && fieldType in setOf(InputFieldType.TEXT, InputFieldType.MULTI_LINE),
+            allowPersonalizedLearning = false,
+            writingContext = when (fieldType) {
+                InputFieldType.EMAIL -> WritingContextKey.EMAIL
+                InputFieldType.SEARCH, InputFieldType.WEB_SEARCH -> WritingContextKey.SEARCH
+                InputFieldType.MULTI_LINE -> WritingContextKey.NOTE
+                else -> WritingContextKey.GENERAL
+            }
         )
         return KeyboardUiState(
             settings = settings.copy(activeLanguage = activeLanguage),
@@ -162,6 +185,7 @@ class PreviewEditorController(
             undoCorrection = undoCorrection,
             currentWord = currentWordBeforeCursor(),
             clipboardItems = clipboardItems,
+            personalPatterns = personalPatterns,
             isCursorDragActive = isCursorDragActive,
             isSelectingText = isSelectingText,
             showLanguageMenu = showLanguageMenu
@@ -283,10 +307,16 @@ class PreviewEditorController(
     }
 
     fun onClipboardPaste(item: ClipboardItemEntity) {
-        if (fieldType == InputFieldType.PASSWORD) return
+        if (isSensitiveField()) return
         lastSwipedLength = 0
         insertAtCursor(item.content)
         layoutMode = KeyboardLayoutMode.ALPHA
+    }
+
+    private fun isSensitiveField(): Boolean {
+        return fieldType == InputFieldType.PASSWORD ||
+            fieldType == InputFieldType.VISIBLE_PASSWORD ||
+            fieldType == InputFieldType.PIN
     }
 
     fun onTextEditAction(
@@ -613,9 +643,10 @@ class PreviewEditorController(
     }
 
     private fun refreshSuggestions() {
-        if (!currentSettings.predictiveTextEnabled ||
-            (fieldType != InputFieldType.TEXT && fieldType != InputFieldType.MULTI_LINE)
-        ) {
+        val allowsSug = !isSensitiveField() && fieldType in setOf(
+            InputFieldType.TEXT, InputFieldType.MULTI_LINE, InputFieldType.SEARCH, InputFieldType.WEB_SEARCH
+        )
+        if (!currentSettings.predictiveTextEnabled || !allowsSug) {
             suggestions = emptyList()
             pendingAutoCorrection = null
             inlineHint = null
@@ -624,6 +655,12 @@ class PreviewEditorController(
         val curr = currentWordBeforeCursor()
         val prev = previousWordBeforeCursor(curr)
         val prevTwo = previousTwoWordsBeforeCursor(curr)
+        val ctxKey = when (fieldType) {
+            InputFieldType.EMAIL -> WritingContextKey.EMAIL
+            InputFieldType.SEARCH, InputFieldType.WEB_SEARCH -> WritingContextKey.SEARCH
+            InputFieldType.MULTI_LINE -> WritingContextKey.NOTE
+            else -> WritingContextKey.GENERAL
+        }
         val res = predictionEngine.predict(
             language = activeLanguage,
             currentWord = curr,
@@ -631,9 +668,12 @@ class PreviewEditorController(
             personalWords = personalWords,
             replacements = replacements,
             learnedWords = learnedWords,
-            enableAutoCorrect = currentSettings.autoCorrectionEnabled,
+            enableAutoCorrect = currentSettings.autoCorrectionEnabled &&
+                (fieldType == InputFieldType.TEXT || fieldType == InputFieldType.MULTI_LINE),
             enableEmojiSuggestion = currentSettings.emojiSuggestionsEnabled,
-            previousTwoWords = prevTwo
+            previousTwoWords = prevTwo,
+            writingContext = ctxKey,
+            personalPatterns = personalPatterns
         )
         suggestions = res.suggestions
         pendingAutoCorrection = res.autoCorrection

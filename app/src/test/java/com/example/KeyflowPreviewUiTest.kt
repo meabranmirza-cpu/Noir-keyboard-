@@ -227,4 +227,29 @@ class KeyflowPreviewUiTest {
         composeRule.waitForIdle()
         assertEquals(KeyboardLayoutMode.ALPHA, controller.layoutMode)
     }
+
+    @Test
+    fun bottomUtilityClipboardButtonOpensClipboardPanel() {
+        val controller = PreviewEditorController()
+        setPreviewContent(controller)
+
+        composeRule.onNodeWithTag("toolbar_clipboard_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(KeyboardLayoutMode.CLIPBOARD, controller.layoutMode)
+        composeRule.onNodeWithTag("clipboard_panel").assertExists()
+    }
+
+    @Test
+    fun rapidConsecutiveKeyTapsPreserveExactOrder() {
+        val controller = PreviewEditorController()
+        setPreviewContent(controller)
+        // Turn off auto-cap so every letter is predictable lowercase
+        composeRule.onNodeWithTag("key_shift").performTouchInput { click() }
+        val word = "keyboardfast"
+        word.forEach { ch ->
+            composeRule.onNodeWithTag("key_en_$ch").performTouchInput { click() }
+        }
+        composeRule.waitForIdle()
+        assertEquals(word, controller.textValue.text)
+    }
 }
