@@ -81,6 +81,7 @@ fun KeyboardSurface(
     onSuggestionSelected: (String) -> Unit,
     onUndoCorrection: () -> Unit,
     onEmojiSelected: (String) -> Unit,
+    onToggleFavoriteEmoji: (String) -> Unit = {},
     onToggleEmoji: () -> Unit,
     onToggleClipboard: () -> Unit,
     onToggleTextEdit: () -> Unit = {},
@@ -140,7 +141,7 @@ fun KeyboardSurface(
     val panelHeight = (keyHeight * 4) + (rowSpacing * 3) + 12.dp
 
     val showGlobeKey = state.settings.enabledLanguages.size > 1
-    val showEmojiKey = state.settings.showEmojiKey && !showGlobeKey
+    val showEmojiKey = state.settings.showEmojiKey
 
     val containerModifier = modifier
         .then(
@@ -224,6 +225,7 @@ fun KeyboardSurface(
                     } else {
                         emptyList()
                     },
+                    currentWord = state.currentWord,
                     inlineHint = state.inlineHint,
                     language = state.settings.activeLanguage,
                     layoutMode = state.layoutMode,
@@ -282,10 +284,14 @@ fun KeyboardSurface(
                         when (mode) {
                             KeyboardLayoutMode.EMOJI -> EmojiPanel(
                                 colors = colors,
+                                motion = motion,
                                 recentEmojis = state.settings.recentEmojis,
+                                frequentEmojis = state.settings.frequentEmojis(),
+                                favoriteEmojis = state.settings.favoriteEmojis,
                                 showSkinToneHints = state.settings.showSkinToneHints,
                                 panelHeight = panelHeight,
                                 onEmojiSelected = onEmojiSelected,
+                                onToggleFavorite = onToggleFavoriteEmoji,
                                 onBackspace = {
                                     onKeyPress(KeySpec("backspace", "", type = KeyType.BACKSPACE, isDarkKey = true))
                                 },
@@ -328,6 +334,7 @@ fun KeyboardSurface(
                                     glass = glass,
                                     motion = motion,
                                     language = KeyboardLanguage.ENGLISH,
+                                    enabledLanguages = state.settings.enabledLanguages,
                                     shiftState = state.shiftState,
                                     banglaShifted = false,
                                     characterPreviewEnabled = false,
@@ -341,6 +348,7 @@ fun KeyboardSurface(
                                     onAlternateSelected = onAlternateSelected,
                                     onSwipeTrailCompleted = {},
                                     onGlobeLongPress = onSwitchLanguageLongPress,
+                                    onSelectLanguage = onSelectLanguage,
                                     onSpaceDragStart = onSpaceDragStart,
                                     onSpaceDragDelta = onSpaceDragDelta,
                                     onSpaceDragEnd = onSpaceDragEnd
@@ -371,6 +379,7 @@ fun KeyboardSurface(
                                     glass = glass,
                                     motion = motion,
                                     language = language,
+                                    enabledLanguages = state.settings.enabledLanguages,
                                     shiftState = state.shiftState,
                                     banglaShifted = false,
                                     characterPreviewEnabled = state.settings.characterPreviewEnabled,
@@ -384,6 +393,7 @@ fun KeyboardSurface(
                                     onAlternateSelected = onAlternateSelected,
                                     onSwipeTrailCompleted = {},
                                     onGlobeLongPress = onSwitchLanguageLongPress,
+                                    onSelectLanguage = onSelectLanguage,
                                     onSpaceDragStart = onSpaceDragStart,
                                     onSpaceDragDelta = onSpaceDragDelta,
                                     onSpaceDragEnd = onSpaceDragEnd
@@ -405,6 +415,7 @@ fun KeyboardSurface(
                                     glass = glass,
                                     motion = motion,
                                     language = KeyboardLanguage.ENGLISH,
+                                    enabledLanguages = state.settings.enabledLanguages,
                                     shiftState = state.shiftState,
                                     banglaShifted = false,
                                     characterPreviewEnabled = state.settings.characterPreviewEnabled,
@@ -418,6 +429,7 @@ fun KeyboardSurface(
                                     onAlternateSelected = onAlternateSelected,
                                     onSwipeTrailCompleted = {},
                                     onGlobeLongPress = onSwitchLanguageLongPress,
+                                    onSelectLanguage = onSelectLanguage,
                                     onSpaceDragStart = onSpaceDragStart,
                                     onSpaceDragDelta = onSpaceDragDelta,
                                     onSpaceDragEnd = onSpaceDragEnd
@@ -457,6 +469,7 @@ fun KeyboardSurface(
                                     glass = glass,
                                     motion = motion,
                                     language = language,
+                                    enabledLanguages = state.settings.enabledLanguages,
                                     shiftState = state.shiftState,
                                     banglaShifted = bnLayer == BanglaLayer.SHIFTED,
                                     characterPreviewEnabled = state.settings.characterPreviewEnabled,
@@ -470,6 +483,7 @@ fun KeyboardSurface(
                                     onAlternateSelected = onAlternateSelected,
                                     onSwipeTrailCompleted = onSwipeTrailCompleted,
                                     onGlobeLongPress = onSwitchLanguageLongPress,
+                                    onSelectLanguage = onSelectLanguage,
                                     onSpaceDragStart = onSpaceDragStart,
                                     onSpaceDragDelta = onSpaceDragDelta,
                                     onSpaceDragEnd = onSpaceDragEnd

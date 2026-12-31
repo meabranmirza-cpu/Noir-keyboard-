@@ -103,6 +103,8 @@ fun HomeScreen(
     onToggleLanguage: (KeyboardLanguage) -> Unit,
     onSetOneHanded: (OneHandedMode) -> Unit,
     onSetTabletLayout: (TabletLayoutMode) -> Unit,
+    onRecordEmoji: (String) -> Unit = {},
+    onToggleFavoriteEmoji: (String) -> Unit = {},
     onRefreshStatus: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -145,15 +147,15 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Image(
-                            painter = painterResource(id = R.drawable.keyflow_icon_fg_1798665835301),
-                            contentDescription = "Keyflow icon",
+                            painter = painterResource(id = R.drawable.noir_logo),
+                            contentDescription = "NOIR Keyboard logo",
                             modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .size(50.dp)
+                                .clip(RoundedCornerShape(13.dp))
                         )
                         Column {
                             Text(
-                                text = "Keyflow",
+                                text = "NOIR Keyboard",
                                 style = MaterialTheme.typography.displaySmall,
                                 color = MaterialTheme.colorScheme.onBackground
                             )
@@ -186,8 +188,8 @@ fun HomeScreen(
             IosGroupedCard {
                 SetupStepRow(
                     step = "1",
-                    title = "Enable Keyflow Keyboard",
-                    subtitle = if (imeStatus.isEnabled) "Enabled in Android Settings" else "Turn on Keyflow in On-screen keyboards",
+                    title = "Enable NOIR Keyboard",
+                    subtitle = if (imeStatus.isEnabled) "Enabled in Android Settings" else "Turn on NOIR Keyboard in On-screen keyboards",
                     completed = imeStatus.isEnabled,
                     buttonText = if (imeStatus.isEnabled) "Manage" else "Enable",
                     tag = "enable_ime_button",
@@ -201,7 +203,7 @@ fun HomeScreen(
                 SetupStepRow(
                     step = "2",
                     title = "Switch Input Method",
-                    subtitle = if (imeStatus.isSelected) "Keyflow is your active keyboard" else "Choose Keyflow from the picker",
+                    subtitle = if (imeStatus.isSelected) "NOIR Keyboard is your active keyboard" else "Choose NOIR Keyboard from the picker",
                     completed = imeStatus.isSelected,
                     buttonText = if (imeStatus.isSelected) "Switch" else "Select",
                     tag = "select_ime_button",
@@ -347,7 +349,11 @@ fun HomeScreen(
                             onSwipeTrailCompleted = previewController::onSwipeTrailCompleted,
                             onSuggestionSelected = previewController::onSuggestionSelected,
                             onUndoCorrection = previewController::onUndoAutoCorrection,
-                            onEmojiSelected = previewController::onEmojiSelected,
+                            onEmojiSelected = { emoji ->
+                                previewController.onEmojiSelected(emoji)
+                                onRecordEmoji(emoji)
+                            },
+                            onToggleFavoriteEmoji = onToggleFavoriteEmoji,
                             onToggleEmoji = previewController::toggleEmoji,
                             onToggleClipboard = previewController::toggleClipboard,
                             onToggleTextEdit = previewController::toggleTextEdit,
@@ -413,9 +419,9 @@ fun HomeScreen(
                     )
                     Text(
                         text = if (isReady) {
-                            "Keyflow is active! Try typing English, Bangla, or double-tap space."
+                            "NOIR Keyboard is active! Try typing English, Bangla, or double-tap space."
                         } else {
-                            "Enable & select Keyflow in Step 1 & 2 to test it system-wide."
+                            "Enable & select NOIR Keyboard in Step 1 & 2 to test it system-wide."
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         fontSize = 12.5.sp,

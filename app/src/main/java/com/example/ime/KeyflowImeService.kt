@@ -99,6 +99,7 @@ class KeyflowImeService : InputMethodService(),
                     onSuggestionSelected = controller::onSuggestionSelected,
                     onUndoCorrection = controller::onUndoAutoCorrection,
                     onEmojiSelected = controller::onEmojiSelected,
+                    onToggleFavoriteEmoji = controller::toggleFavoriteEmoji,
                     onToggleEmoji = controller::toggleEmojiPanel,
                     onToggleClipboard = controller::toggleClipboardPanel,
                     onToggleTextEdit = controller::toggleTextEditPanel,
@@ -152,6 +153,9 @@ class KeyflowImeService : InputMethodService(),
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+        }
         controller.onFinishInput()
     }
 

@@ -177,8 +177,16 @@ data class KeyboardSettings(
     val clipboardMaxItems: Int = 20,
     val voiceTypingEnabled: Boolean = true,
     val showToolbar: Boolean = true,
-    val recentEmojis: List<String> = listOf("😀", "😂", "❤️", "👍", "🙏", "🎉", "🔥", "✨", "😊", "🥰", "👏", "🤝")
-)
+    val recentEmojis: List<String> = listOf("😀", "😂", "❤️", "👍", "🙏", "🎉", "🔥", "✨", "😊", "🥰", "👏", "🤝"),
+    val favoriteEmojis: List<String> = emptyList(),
+    val emojiUsageCounts: Map<String, Int> = emptyMap()
+) {
+    fun frequentEmojis(limit: Int = 24): List<String> =
+        emojiUsageCounts.entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .take(limit)
+}
 
 data class EditorContext(
     val fieldType: InputFieldType = InputFieldType.TEXT,

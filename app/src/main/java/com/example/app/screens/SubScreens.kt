@@ -305,7 +305,7 @@ fun PersonalDictionaryScreen(
         ) {
             if (words.isEmpty()) {
                 item {
-                    IosSectionFooter("Add names, slang, or specialized terms so Keyflow never auto-corrects them away.")
+                    IosSectionFooter("Add names, slang, or specialized terms so NOIR Keyboard never auto-corrects them away.")
                 }
             } else {
                 item { IosSectionHeader("Saved Words (${words.size})") }
@@ -618,7 +618,7 @@ fun PrivacyScreen(
                     PrivacyInfoRow(
                         icon = Icons.Rounded.Lock,
                         title = "Zero Network Access",
-                        body = "Keyflow does not request INTERNET permission and never transmits keystrokes, passwords, or dictionary data."
+                        body = "NOIR Keyboard does not request INTERNET permission and never transmits keystrokes, passwords, or dictionary data."
                     )
                     IosRowDivider()
                     PrivacyInfoRow(

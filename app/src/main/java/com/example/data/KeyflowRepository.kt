@@ -50,6 +50,7 @@ class KeyflowRepository private constructor(context: Context) {
     }
 
     suspend fun pushRecentEmoji(emoji: String) = prefs.pushRecentEmoji(emoji)
+    suspend fun toggleFavoriteEmoji(emoji: String) = prefs.toggleFavoriteEmoji(emoji)
     suspend fun clearRecentEmojis() = prefs.clearRecentEmojis()
 
     suspend fun addPersonalWord(word: String, languageCode: String = "en_US", shortcut: String = "") {

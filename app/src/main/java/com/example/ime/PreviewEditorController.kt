@@ -585,6 +585,18 @@ class PreviewEditorController(
             .takeLastWhile { it.isLetterOrDigit() || it == '\'' || it in '\u0980'..'\u09FF' }
     }
 
+    private fun previousTwoWordsBeforeCursor(current: String): String {
+        val beforeCurrent = textBeforeCursor().dropLast(current.length).trimEnd()
+        if (beforeCurrent.isEmpty()) return ""
+        val last = beforeCurrent.takeLastWhile { it.isLetterOrDigit() || it == '\'' || it in '\u0980'..'\u09FF' }
+        if (last.isEmpty()) return ""
+        val beforeLast = beforeCurrent.dropLast(last.length).trimEnd()
+        if (beforeLast.isEmpty()) return ""
+        val secondLast = beforeLast.takeLastWhile { it.isLetterOrDigit() || it == '\'' || it in '\u0980'..'\u09FF' }
+        if (secondLast.isEmpty()) return ""
+        return "$secondLast $last"
+    }
+
     private fun updateAutoCap() {
         if (shiftState == ShiftState.CAPS_LOCK) return
         if (activeLanguage != KeyboardLanguage.ENGLISH || !currentSettings.autoCapitalizationEnabled) {
@@ -611,6 +623,7 @@ class PreviewEditorController(
         }
         val curr = currentWordBeforeCursor()
         val prev = previousWordBeforeCursor(curr)
+        val prevTwo = previousTwoWordsBeforeCursor(curr)
         val res = predictionEngine.predict(
             language = activeLanguage,
             currentWord = curr,
@@ -619,16 +632,15 @@ class PreviewEditorController(
             replacements = replacements,
             learnedWords = learnedWords,
             enableAutoCorrect = currentSettings.autoCorrectionEnabled,
-            enableEmojiSuggestion = currentSettings.emojiSuggestionsEnabled
+            enableEmojiSuggestion = currentSettings.emojiSuggestionsEnabled,
+            previousTwoWords = prevTwo
         )
         suggestions = res.suggestions
         pendingAutoCorrection = res.autoCorrection
-        inlineHint = if (currentSettings.inlinePredictionsEnabled &&
-            curr.length >= 2 &&
-            res.suggestions.size >= 2 &&
-            res.suggestions[1].lowercase().startsWith(curr.lowercase()) &&
-            !res.suggestions[1].equals(curr, ignoreCase = true)
-        ) res.suggestions[1] else null
+        val candidateHint = res.suggestions.firstOrNull {
+            it.lowercase().startsWith(curr.lowercase()) && !it.equals(curr, ignoreCase = true)
+        }
+        inlineHint = if (currentSettings.inlinePredictionsEnabled && curr.length >= 2) candidateHint else null
     }
 
     private fun pushUndoSnapshot() {

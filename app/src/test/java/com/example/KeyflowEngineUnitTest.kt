@@ -445,4 +445,133 @@ class KeyflowEngineUnitTest {
         assertEquals(0, off.themeTransitionDurationMs)
         assertEquals(0, off.screenTransitionDurationMs)
     }
+
+    @Test
+    fun bottomRowPlacesEmojiDirectlyBesideSpacebar() {
+        val enTwoLang = EnglishLayouts.alphaRows(ShiftState.OFF, InputFieldType.TEXT, ReturnAction.RETURN, showEmojiKey = true, showGlobeKey = true)
+        val enRow = enTwoLang[3]
+        val spaceIdx = enRow.indexOfFirst { it.type == com.example.ime.KeyType.SPACE }
+        val emojiIdx = enRow.indexOfFirst { it.type == com.example.ime.KeyType.EMOJI }
+        assertTrue("Expected emoji key directly beside spacebar in $enRow", spaceIdx >= 0 && emojiIdx >= 0 && kotlin.math.abs(spaceIdx - emojiIdx) == 1)
+
+        val enSingleLang = EnglishLayouts.alphaRows(ShiftState.OFF, InputFieldType.TEXT, ReturnAction.RETURN, showEmojiKey = true, showGlobeKey = false)
+        val singleRow = enSingleLang[3]
+        val singleSpace = singleRow.indexOfFirst { it.type == com.example.ime.KeyType.SPACE }
+        val singleEmoji = singleRow.indexOfFirst { it.type == com.example.ime.KeyType.EMOJI }
+        assertTrue("Expected emoji key directly beside spacebar (1-lang)", kotlin.math.abs(singleSpace - singleEmoji) == 1)
+
+        val bnRow = BanglaLayouts.alphaRows(BanglaLayer.PRIMARY, InputFieldType.TEXT, ReturnAction.RETURN, showEmojiKey = true, showGlobeKey = true)[3]
+        val bnSpace = bnRow.indexOfFirst { it.type == com.example.ime.KeyType.SPACE }
+        val bnEmoji = bnRow.indexOfFirst { it.type == com.example.ime.KeyType.EMOJI }
+        assertTrue("Expected Bangla emoji key directly beside spacebar", kotlin.math.abs(bnSpace - bnEmoji) == 1)
+    }
+
+    @Test
+    fun smartPredictionSupportsTrigramsBigramsTypoDistanceAndBanglaMixedScript() {
+        // Trigram: "how are" -> "you"
+        val howAre = predictor.predict(
+            language = KeyboardLanguage.ENGLISH,
+            currentWord = "",
+            previousWord = "are",
+            personalWords = emptyList(),
+            replacements = emptyList(),
+            learnedWords = emptyList(),
+            enableAutoCorrect = true,
+            enableEmojiSuggestion = false,
+            previousTwoWords = "how are"
+        )
+        assertTrue("Expected 'you' for 'how are', got ${howAre.suggestions}", howAre.suggestions.contains("you"))
+
+        // Trigram: "i love" -> "you"
+        val iLove = predictor.predict(
+            language = KeyboardLanguage.ENGLISH,
+            currentWord = "",
+            previousWord = "love",
+            personalWords = emptyList(),
+            replacements = emptyList(),
+            learnedWords = emptyList(),
+            enableAutoCorrect = true,
+            enableEmojiSuggestion = false,
+            previousTwoWords = "i love"
+        )
+        assertTrue("Expected 'you' for 'i love', got ${iLove.suggestions}", iLove.suggestions.contains("you"))
+
+        // Prefix completion for unseen dictionary word (not in personal/learned history)
+        val prefix = predictor.predict(
+            language = KeyboardLanguage.ENGLISH,
+            currentWord = "keyb",
+            previousWord = "",
+            personalWords = emptyList(),
+            replacements = emptyList(),
+            learnedWords = emptyList(),
+            enableAutoCorrect = true,
+            enableEmojiSuggestion = false
+        )
+        assertTrue("Expected 'keyboard' completion, got ${prefix.suggestions}", prefix.suggestions.any { it.equals("keyboard", ignoreCase = true) })
+
+        // Edit distance typo correction
+        val typo = predictor.predict(
+            language = KeyboardLanguage.ENGLISH,
+            currentWord = "tommorow",
+            previousWord = "",
+            personalWords = emptyList(),
+            replacements = emptyList(),
+            learnedWords = emptyList(),
+            enableAutoCorrect = true,
+            enableEmojiSuggestion = false
+        )
+        assertTrue("Expected 'tomorrow' correction, got $typo", typo.suggestions.any { it.equals("tomorrow", ignoreCase = true) } || typo.autoCorrection.equals("tomorrow", ignoreCase = true))
+
+        // Mixed-script typing: English active language, user types Bangla prefix
+        val mixed = predictor.predict(
+            language = KeyboardLanguage.ENGLISH,
+            currentWord = "ধন্য",
+            previousWord = "",
+            personalWords = emptyList(),
+            replacements = emptyList(),
+            learnedWords = emptyList(),
+            enableAutoCorrect = true,
+            enableEmojiSuggestion = false
+        )
+        assertTrue("Expected Bangla completion while in English mode, got ${mixed.suggestions}", mixed.suggestions.contains("ধন্যবাদ"))
+    }
+
+    @Test
+    fun unicodeEmojiCatalogCoversAllNineCategoriesFlagsKeycapsZwjAndBilingualSearch() {
+        val official = com.example.ime.EmojiCategory.officialCategories
+        assertEquals(9, official.size)
+        official.forEach { cat ->
+            val items = EmojiCatalog.byCategory[cat].orEmpty()
+            assertTrue("Category ${cat.id} should not be empty", items.isNotEmpty())
+        }
+
+        // Zero duplicates across the entire catalog
+        val all = EmojiCatalog.allItems()
+        val unique = all.map { it.emoji }.toSet()
+        assertEquals("Catalog must contain zero duplicate emojis", unique.size, all.size)
+
+        // Complete ISO flags + subdivision flags
+        val flags = EmojiCatalog.byCategory[com.example.ime.EmojiCategory.FLAGS].orEmpty()
+        assertTrue("Expected 245+ flags, found ${flags.size}", flags.size >= 245)
+        assertTrue(flags.any { it.emoji == "🇧🇩" })
+        assertTrue(flags.any { it.emoji == "🇺🇸" })
+        assertTrue(flags.any { it.emoji == "🏴󠁧󠁢󠁥󠁮󠁧󠁿" })
+        assertTrue(flags.any { it.emoji == "🏳️‍🌈" })
+
+        // Keycaps & variation selectors & ZWJ family/profession sequences
+        assertTrue(all.any { it.emoji == "#️⃣" })
+        assertTrue(all.any { it.emoji == "0️⃣" })
+        assertTrue(all.any { it.emoji == "👨‍👩‍👧‍👦" })
+        assertTrue(all.any { it.emoji == "🧑‍💻" })
+
+        // Skin tone variants generated on gesture emoji
+        val wave = all.firstOrNull { it.emoji == "👋" }
+        assertNotNull(wave)
+        assertEquals(6, wave!!.skinTones.size)
+
+        // Bilingual English + Bangla search
+        assertTrue(EmojiCatalog.search("বাংলাদেশ").any { it.emoji == "🇧🇩" })
+        assertTrue(EmojiCatalog.search("ভালোবাসা").any { it.emoji == "❤️" })
+        assertTrue(EmojiCatalog.search("doctor").any { it.emoji == "🧑‍⚕️" || it.emoji == "👨‍⚕️" || it.emoji == "👩‍⚕️" })
+    }
 }

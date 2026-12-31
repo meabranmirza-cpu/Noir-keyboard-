@@ -20,10 +20,10 @@ import org.robolectric.annotation.Config
 class KeyflowRobolectricTest {
 
     @Test
-    fun appNameMatchesKeyflow() {
+    fun appNameMatchesNoirKeyboard() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        assertEquals("Keyflow", context.getString(R.string.app_name))
-        assertEquals("Keyflow Keyboard", context.getString(R.string.ime_label))
+        assertEquals("NOIR Keyboard", context.getString(R.string.app_name))
+        assertEquals("NOIR Keyboard", context.getString(R.string.ime_label))
     }
 
     @Test

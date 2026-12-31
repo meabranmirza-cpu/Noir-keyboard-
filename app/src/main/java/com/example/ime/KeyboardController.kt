@@ -171,23 +171,6 @@ class KeyboardController(
 
     fun onKeyPress(key: KeySpec) {
         val state = _uiState.value
-        val soundType = when (key.type) {
-            KeyType.BACKSPACE -> FeedbackController.KeySound.DELETE
-            KeyType.SPACE -> FeedbackController.KeySound.SPACE
-            KeyType.RETURN -> FeedbackController.KeySound.RETURN
-            KeyType.SHIFT, KeyType.MODE_SWITCH, KeyType.GLOBE, KeyType.EMOJI, KeyType.BANGLA_LAYER_SWITCH ->
-                FeedbackController.KeySound.SPECIAL
-            else -> FeedbackController.KeySound.STANDARD
-        }
-        feedback.playKeyFeedback(
-            view = rootViewProvider(),
-            soundEnabled = state.settings.soundEnabled,
-            hapticsEnabled = state.settings.hapticsEnabled,
-            hapticStrength = state.settings.hapticStrength,
-            sound = soundType,
-            soundVolume = state.settings.soundVolume,
-            specialKeyFeedback = state.settings.specialKeyFeedback
-        )
         voiceController.clearError()
 
         when (key.type) {
@@ -233,6 +216,25 @@ class KeyboardController(
                 }
             }
         }
+
+        val soundType = when (key.type) {
+            KeyType.BACKSPACE -> FeedbackController.KeySound.DELETE
+            KeyType.SPACE -> FeedbackController.KeySound.SPACE
+            KeyType.RETURN -> FeedbackController.KeySound.RETURN
+            KeyType.SHIFT, KeyType.BANGLA_LAYER_SWITCH -> FeedbackController.KeySound.SHIFT
+            KeyType.MODE_SWITCH, KeyType.GLOBE, KeyType.EMOJI, KeyType.MIC ->
+                FeedbackController.KeySound.SPECIAL
+            else -> FeedbackController.KeySound.STANDARD
+        }
+        feedback.playKeyFeedback(
+            view = rootViewProvider(),
+            soundEnabled = state.settings.soundEnabled,
+            hapticsEnabled = state.settings.hapticsEnabled,
+            hapticStrength = state.settings.hapticStrength,
+            sound = soundType,
+            soundVolume = state.settings.soundVolume,
+            specialKeyFeedback = state.settings.specialKeyFeedback
+        )
     }
 
     fun onSwipeTrailCompleted(points: List<NormalizedPoint>) {
@@ -423,6 +425,10 @@ class KeyboardController(
         )
         commitDirectText(emoji)
         scope.launch { repository.pushRecentEmoji(emoji) }
+    }
+
+    fun toggleFavoriteEmoji(emoji: String) {
+        scope.launch { repository.toggleFavoriteEmoji(emoji) }
     }
 
     fun onClipboardItemPaste(item: ClipboardItemEntity) {
@@ -810,6 +816,7 @@ class KeyboardController(
         val ic = inputConnectionProvider()
         val currentWord = if (ic != null) extractWordBeforeCursor(ic) else ""
         val previousWord = if (ic != null) extractPreviousWord(ic, currentWord) else ""
+        val previousTwoWords = if (ic != null) extractPreviousTwoWords(ic, currentWord) else ""
 
         val result = predictionEngine.predict(
             language = state.settings.activeLanguage,
@@ -819,16 +826,15 @@ class KeyboardController(
             replacements = replacements,
             learnedWords = learnedWords,
             enableAutoCorrect = state.settings.autoCorrectionEnabled && state.editorContext.allowAutoCorrect,
-            enableEmojiSuggestion = state.settings.emojiSuggestionsEnabled
+            enableEmojiSuggestion = state.settings.emojiSuggestionsEnabled,
+            previousTwoWords = previousTwoWords
         )
 
-        val inlineHint = if (state.settings.inlinePredictionsEnabled &&
-            currentWord.length >= 2 &&
-            result.suggestions.size >= 2 &&
-            result.suggestions[1].lowercase().startsWith(currentWord.lowercase()) &&
-            !result.suggestions[1].equals(currentWord, ignoreCase = true)
-        ) {
-            result.suggestions[1]
+        val candidateHint = result.suggestions.firstOrNull {
+            it.lowercase().startsWith(currentWord.lowercase()) && !it.equals(currentWord, ignoreCase = true)
+        }
+        val inlineHint = if (state.settings.inlinePredictionsEnabled && currentWord.length >= 2) {
+            candidateHint
         } else null
 
         _uiState.update {
@@ -862,6 +868,19 @@ class KeyboardController(
             if (isWordChar(ch)) sb.append(ch) else break
         }
         return sb.reverse().toString()
+    }
+
+    private fun extractPreviousTwoWords(ic: InputConnection, currentWord: String): String {
+        val before = ic.getTextBeforeCursor(96, 0)?.toString().orEmpty()
+        val beforeCurrent = before.dropLast(currentWord.length).trimEnd()
+        if (beforeCurrent.isEmpty()) return ""
+        val last = beforeCurrent.takeLastWhile { isWordChar(it) }
+        if (last.isEmpty()) return ""
+        val beforeLast = beforeCurrent.dropLast(last.length).trimEnd()
+        if (beforeLast.isEmpty()) return ""
+        val secondLast = beforeLast.takeLastWhile { isWordChar(it) }
+        if (secondLast.isEmpty()) return ""
+        return "$secondLast $last"
     }
 
     private fun isWordChar(ch: Char): Boolean {

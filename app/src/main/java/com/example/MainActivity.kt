@@ -235,6 +235,8 @@ private fun KeyflowCompanionApp(
                         onToggleLanguage = vm::toggleLanguage,
                         onSetOneHanded = vm::setOneHandedMode,
                         onSetTabletLayout = vm::setTabletLayoutMode,
+                        onRecordEmoji = vm::recordEmojiUsage,
+                        onToggleFavoriteEmoji = vm::toggleFavoriteEmoji,
                         onRefreshStatus = vm::refreshImeStatus
                     )
 

@@ -1,5 +1,9 @@
 package com.example.ime.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,9 +28,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,7 +42,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -52,24 +65,31 @@ import com.example.ui.theme.InterFontFamily
 @Composable
 fun EmojiPanel(
     colors: IosKeyboardColors,
+    motion: KeyboardMotionSpec = KeyboardMotionSpec(reduceMotion = false, intensity = 0.8f),
     recentEmojis: List<String>,
+    frequentEmojis: List<String> = emptyList(),
+    favoriteEmojis: List<String> = emptyList(),
     showSkinToneHints: Boolean,
     panelHeight: Dp,
     onEmojiSelected: (String) -> Unit,
+    onToggleFavorite: (String) -> Unit = {},
     onBackspace: () -> Unit,
     onCloseToAlpha: () -> Unit
 ) {
     var selectedCategory by remember { mutableStateOf(EmojiCategory.SMILEYS) }
     var searchQuery by remember { mutableStateOf("") }
-    var skinToneItem by remember { mutableStateOf<EmojiItem?>(null) }
+    var longPressedItem by remember { mutableStateOf<EmojiItem?>(null) }
 
-    val displayedItems = remember(selectedCategory, searchQuery, recentEmojis) {
-        if (searchQuery.isNotBlank()) {
-            EmojiCatalog.search(searchQuery)
-        } else if (selectedCategory == EmojiCategory.RECENT) {
-            recentEmojis.map { EmojiItem(it, "") }
-        } else {
-            EmojiCatalog.byCategory[selectedCategory].orEmpty()
+    val displayedItems = remember(selectedCategory, searchQuery, recentEmojis, frequentEmojis, favoriteEmojis) {
+        when {
+            searchQuery.isNotBlank() -> EmojiCatalog.search(searchQuery)
+            selectedCategory == EmojiCategory.RECENT -> recentEmojis.distinct().map { EmojiCatalog.itemFor(it) }
+            selectedCategory == EmojiCategory.FREQUENT -> {
+                val base = if (frequentEmojis.isNotEmpty()) frequentEmojis else recentEmojis
+                base.distinct().map { EmojiCatalog.itemFor(it) }
+            }
+            selectedCategory == EmojiCategory.FAVORITES -> favoriteEmojis.distinct().map { EmojiCatalog.itemFor(it) }
+            else -> EmojiCatalog.byCategory[selectedCategory].orEmpty()
         }
     }
 
@@ -79,8 +99,9 @@ fun EmojiPanel(
             .height(panelHeight)
             .background(colors.background)
             .padding(top = 4.dp)
+            .testTag("emoji_panel")
     ) {
-        // Inline Emoji Search Bar
+        // Inline bilingual (English + Bangla) Emoji Search Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -101,10 +122,10 @@ fun EmojiPanel(
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (searchQuery.isEmpty()) {
                     Text(
-                        text = "Search Emoji",
+                        text = "Search Emoji (English / বাংলা)",
                         color = colors.secondaryText,
                         fontFamily = InterFontFamily,
-                        fontSize = 14.sp
+                        fontSize = 13.sp
                     )
                 }
                 BasicTextField(
@@ -117,7 +138,9 @@ fun EmojiPanel(
                         fontSize = 14.sp
                     ),
                     cursorBrush = SolidColor(colors.accent),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("emoji_search_input")
                 )
             }
             if (searchQuery.isNotEmpty()) {
@@ -126,72 +149,102 @@ fun EmojiPanel(
                     contentDescription = "Clear search",
                     tint = colors.secondaryText,
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .size(18.dp)
                         .clickable { searchQuery = "" }
                 )
             }
         }
 
-        // Category title
+        // Category title & count
         if (searchQuery.isBlank()) {
-            Text(
-                text = selectedCategory.title.uppercase(),
-                color = colors.secondaryText,
-                fontFamily = InterFontFamily,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
-            )
-        }
-
-        // Emoji Grid
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            if (displayedItems.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(top = 36.dp),
-                    contentAlignment = Alignment.Center
-                ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = selectedCategory.title.uppercase(),
+                    color = colors.secondaryText,
+                    fontFamily = InterFontFamily,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (displayedItems.isNotEmpty()) {
                     Text(
-                        text = "No matching emojis",
-                        color = colors.secondaryText,
+                        text = "${displayedItems.size}",
+                        color = colors.secondaryText.copy(alpha = 0.7f),
                         fontFamily = InterFontFamily,
-                        fontSize = 13.sp
+                        fontSize = 10.sp
                     )
                 }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 44.dp),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(displayedItems, key = { "${selectedCategory.id}_${it.emoji}" }) { item ->
-                        Box(
-                            modifier = Modifier
-                                .height(42.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .combinedClickable(
-                                    onClick = { onEmojiSelected(item.emoji) },
-                                    onLongClick = {
-                                        if (showSkinToneHints && item.skinTones.isNotEmpty()) {
-                                            skinToneItem = item
-                                        } else {
-                                            onEmojiSelected(item.emoji)
-                                        }
-                                    }
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(text = item.emoji, fontSize = 27.sp)
+            }
+        }
+
+        // Emoji Grid with smooth category fade transition
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            AnimatedContent(
+                targetState = Triple(selectedCategory, searchQuery.isNotBlank(), displayedItems),
+                transitionSpec = {
+                    fadeIn(motion.layoutTween()) togetherWith fadeOut(motion.layoutTween())
+                },
+                label = "emoji_grid_switch"
+            ) { (cat, isSearching, itemsList) ->
+                if (itemsList.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(top = 32.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val emptyText = when {
+                            isSearching -> "No matching emojis"
+                            cat == EmojiCategory.FAVORITES -> "Long-press any emoji to add it to Favorites"
+                            cat == EmojiCategory.RECENT || cat == EmojiCategory.FREQUENT -> "Emojis you use will appear here"
+                            else -> "No emojis"
+                        }
+                        Text(
+                            text = emptyText,
+                            color = colors.secondaryText,
+                            fontFamily = InterFontFamily,
+                            fontSize = 12.5.sp
+                        )
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 42.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(itemsList, key = { "${cat.id}_${if (isSearching) "s" else "b"}_${it.emoji}" }) { item ->
+                            Box(
+                                modifier = Modifier
+                                    .height(42.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .combinedClickable(
+                                        onClick = { onEmojiSelected(item.emoji) },
+                                        onLongClick = { longPressedItem = item }
+                                    )
+                                    .semantics {
+                                        role = Role.Button
+                                        contentDescription = "Emoji ${item.emoji}"
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(text = item.emoji, fontSize = 26.sp)
+                            }
                         }
                     }
                 }
             }
 
-            // Skin-tone selector popup
-            skinToneItem?.let { item ->
+            // Long-press popup: skin tones + Favorite star toggle
+            longPressedItem?.let { item ->
+                val isFav = item.emoji in favoriteEmojis
+                val hasTones = showSkinToneHints && item.skinTones.isNotEmpty()
                 Popup(
                     alignment = Alignment.Center,
-                    onDismissRequest = { skinToneItem = null },
+                    onDismissRequest = { longPressedItem = null },
                     properties = PopupProperties(focusable = true)
                 ) {
                     Surface(
@@ -203,21 +256,59 @@ fun EmojiPanel(
                             modifier = Modifier
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
                                 .wrapContentWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            item.skinTones.forEach { variant ->
+                            if (hasTones) {
+                                item.skinTones.forEach { variant ->
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                onEmojiSelected(variant)
+                                                longPressedItem = null
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(text = variant, fontSize = 26.sp)
+                                    }
+                                }
+                            } else {
                                 Box(
                                     modifier = Modifier
                                         .size(44.dp)
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable {
-                                            onEmojiSelected(variant)
-                                            skinToneItem = null
+                                            onEmojiSelected(item.emoji)
+                                            longPressedItem = null
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(text = variant, fontSize = 26.sp)
+                                    Text(text = item.emoji, fontSize = 26.sp)
                                 }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(colors.chipBg.copy(alpha = 0.65f))
+                                    .clickable {
+                                        onToggleFavorite(item.emoji)
+                                        longPressedItem = null
+                                    }
+                                    .semantics {
+                                        role = Role.Button
+                                        contentDescription = if (isFav) "Remove from favorites" else "Add to favorites"
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isFav) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                    contentDescription = null,
+                                    tint = if (isFav) colors.accent else colors.popupText,
+                                    modifier = Modifier.size(22.dp)
+                                )
                             }
                         }
                     }
@@ -236,10 +327,12 @@ fun EmojiPanel(
         ) {
             Box(
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(8.dp))
                     .background(colors.specialKeyBg)
                     .clickable(onClick = onCloseToAlpha)
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                    .testTag("emoji_abc_button"),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -252,8 +345,8 @@ fun EmojiPanel(
             }
 
             LazyRow(
-                modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(1.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 items(EmojiCategory.entries) { cat ->
@@ -262,10 +355,15 @@ fun EmojiPanel(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(RoundedCornerShape(17.dp))
-                            .background(if (active) colors.chipBg else androidx.compose.ui.graphics.Color.Transparent)
+                            .background(if (active) colors.chipBg else Color.Transparent)
                             .clickable {
                                 searchQuery = ""
                                 selectedCategory = cat
+                            }
+                            .testTag("emoji_cat_${cat.id}")
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = cat.title
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -276,9 +374,11 @@ fun EmojiPanel(
 
             Box(
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .size(40.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onBackspace),
+                    .clickable(onClick = onBackspace)
+                    .testTag("emoji_backspace_button"),
                 contentAlignment = Alignment.Center
             ) {
                 BackspaceKeyIcon(color = colors.specialKeyText, filled = false, size = 20.dp)

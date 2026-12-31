@@ -186,4 +186,45 @@ class KeyflowPreviewUiTest {
         composeRule.waitForIdle()
         assertEquals("Key", controller.textValue.text)
     }
+
+    @Test
+    fun spacebarLongPressOpensLanguagePopupWithoutInsertingSpace() {
+        val controller = PreviewEditorController()
+        setPreviewContent(controller)
+
+        // Type some text first to confirm switching language never loses typed text
+        composeRule.onNodeWithTag("key_en_h").performTouchInput { click() }
+        composeRule.onNodeWithTag("key_en_i").performTouchInput { click() }
+        composeRule.waitForIdle()
+        assertEquals("Hi", controller.textValue.text)
+
+        // Long-press spacebar (>= 400ms) -> opens language selector popup without adding a space
+        composeRule.onNodeWithTag("key_space").performTouchInput {
+            longClick(durationMillis = 520L)
+        }
+        composeRule.waitForIdle()
+        assertEquals("Hi", controller.textValue.text)
+        composeRule.onNodeWithTag("spacebar_language_popup").assertExists()
+
+        // Tap Bangla option inside popup -> switches language and preserves text
+        composeRule.onNodeWithTag("space_lang_option_bn_BD").performClick()
+        composeRule.waitForIdle()
+        assertEquals(KeyboardLanguage.BANGLA, controller.activeLanguage)
+        assertEquals("Hi", controller.textValue.text)
+    }
+
+    @Test
+    fun bottomRowEmojiButtonOpensEmojiPanelAndReturnsToAlpha() {
+        val controller = PreviewEditorController()
+        setPreviewContent(controller)
+
+        composeRule.onNodeWithTag("key_emoji").performTouchInput { click() }
+        composeRule.waitForIdle()
+        assertEquals(KeyboardLayoutMode.EMOJI, controller.layoutMode)
+        composeRule.onNodeWithTag("emoji_panel").assertExists()
+
+        composeRule.onNodeWithTag("emoji_abc_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(KeyboardLayoutMode.ALPHA, controller.layoutMode)
+    }
 }

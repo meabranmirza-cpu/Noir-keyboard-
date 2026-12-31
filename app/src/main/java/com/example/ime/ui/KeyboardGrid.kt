@@ -5,14 +5,12 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -23,11 +21,14 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.SentimentSatisfied
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -50,6 +51,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -75,6 +79,7 @@ import com.example.ime.KeyType
 import com.example.ime.NormalizedPoint
 import com.example.ui.theme.BanglaFontFamily
 import com.example.ui.theme.InterFontFamily
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -89,6 +94,29 @@ private data class KeyLayoutEntry(
     val bounds: Rect
 )
 
+private class ActivePointer(
+    val id: PointerId,
+    val startPos: Offset,
+    var currentEntry: KeyLayoutEntry,
+    var committed: Boolean = false,
+    var didRepeatBackspace: Boolean = false,
+    var didLongPressGlobe: Boolean = false,
+    var didLongPressSpace: Boolean = false,
+    var didShowAlternates: Boolean = false,
+    var didDragSpace: Boolean = false,
+    var didSwipe: Boolean = false,
+    var didShiftSlide: Boolean = false,
+    var totalSpaceDrag: Float = 0f,
+    var lastSwipePos: Offset = startPos,
+    var longPressJob: Job? = null
+)
+
+private const val SPACE_LONG_PRESS_MS = 400L
+private const val BACKSPACE_REPEAT_INITIAL_MS = 320L
+private const val BACKSPACE_REPEAT_INTERVAL_MS = 52L
+private const val ALTERNATES_LONG_PRESS_MS = 285L
+private const val GLOBE_LONG_PRESS_MS = 400L
+
 @Composable
 fun KeyboardGrid(
     rows: List<List<KeySpec>>,
@@ -96,6 +124,7 @@ fun KeyboardGrid(
     glass: GlassMaterialSpec,
     motion: KeyboardMotionSpec,
     language: KeyboardLanguage,
+    enabledLanguages: List<KeyboardLanguage> = listOf(KeyboardLanguage.ENGLISH, KeyboardLanguage.BANGLA),
     shiftState: ShiftState,
     banglaShifted: Boolean,
     characterPreviewEnabled: Boolean,
@@ -110,6 +139,7 @@ fun KeyboardGrid(
     onAlternateSelected: (String) -> Unit,
     onSwipeTrailCompleted: (List<NormalizedPoint>) -> Unit,
     onGlobeLongPress: () -> Unit,
+    onSelectLanguage: (KeyboardLanguage) -> Unit = {},
     onSpaceDragStart: () -> Unit,
     onSpaceDragDelta: (Float) -> Unit,
     onSpaceDragEnd: () -> Unit
@@ -117,12 +147,15 @@ fun KeyboardGrid(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
-    // Always-fresh callback & state references inside long-lived pointerInput coroutine
+    // Always-fresh state & callback references inside the single long-lived pointerInput loop
     val currentRows by rememberUpdatedState(rows)
+    val currentEnabledLanguages by rememberUpdatedState(enabledLanguages)
+    val currentLanguage by rememberUpdatedState(language)
     val currentOnKeyPress by rememberUpdatedState(onKeyPress)
     val currentOnAlternate by rememberUpdatedState(onAlternateSelected)
     val currentOnSwipe by rememberUpdatedState(onSwipeTrailCompleted)
     val currentOnGlobeLong by rememberUpdatedState(onGlobeLongPress)
+    val currentOnSelectLanguage by rememberUpdatedState(onSelectLanguage)
     val currentOnSpaceStart by rememberUpdatedState(onSpaceDragStart)
     val currentOnSpaceDelta by rememberUpdatedState(onSpaceDragDelta)
     val currentOnSpaceEnd by rememberUpdatedState(onSpaceDragEnd)
@@ -130,294 +163,491 @@ fun KeyboardGrid(
         swipeTypingEnabled && language == KeyboardLanguage.ENGLISH && !isNumberPad && rows.size == 4
     )
     val currentLongPressEnabled by rememberUpdatedState(longPressAlternatesEnabled)
+    val currentCharPreviewEnabled by rememberUpdatedState(characterPreviewEnabled && !isNumberPad)
+
+    // Pre-indexed key metadata (rebuilt only when rows change, zero allocation per touch event)
+    val keyLookup = remember(rows) {
+        HashMap<String, Triple<KeySpec, Int, Pair<Int, Int>>>(rows.size * 10).apply {
+            rows.forEachIndexed { rIdx, row ->
+                row.forEachIndexed { kIdx, key ->
+                    put(key.id, Triple(key, rIdx, kIdx to row.size))
+                }
+            }
+        }
+    }
+    val currentKeyLookup by rememberUpdatedState(keyLookup)
 
     var gridCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val keyRects = remember { mutableStateMapOf<String, KeyLayoutEntry>() }
+    var gridWidthPx by remember { mutableIntStateOf(0) }
+    val keyRects = remember { HashMap<String, KeyLayoutEntry>(40) }
+    val activePointers = remember { LinkedHashMap<PointerId, ActivePointer>(4) }
 
-    // Visual interaction states (single source of truth, never stuck!)
-    var pressedKeyId by remember { mutableStateOf<String?>(null) }
+    // Independent per-key pressed counts so concurrent touches & animations never block each other
+    val pressedKeyCounts = remember { mutableStateMapOf<String, Int>() }
+
+    // Single reusable preview balloon state (eliminates flickering between consecutive keys)
+    var previewEntry by remember { mutableStateOf<KeyLayoutEntry?>(null) }
+    var previewPointerId by remember { mutableStateOf<PointerId?>(null) }
+
+    // Long-press alternate character selector state
     var activeAltEntry by remember { mutableStateOf<KeyLayoutEntry?>(null) }
     var selectedAltIndex by remember { mutableIntStateOf(0) }
+
+    // Spacebar long-press floating Liquid Glass language selector state
+    var spaceLangEntry by remember { mutableStateOf<KeyLayoutEntry?>(null) }
+    var selectedSpaceLangIdx by remember { mutableIntStateOf(0) }
+
+    // Reusable path & trail points for QuickPath swipe ribbon
+    val trailPath = remember { Path() }
     val trailPoints = remember { mutableStateListOf<Offset>() }
     val trailFadePoints = remember { mutableStateListOf<Offset>() }
     val trailAlpha = remember { Animatable(0f) }
 
     val swipeStartSlopPx = with(density) { 26.dp.toPx() }
     val spaceDragSlopPx = with(density) { 10.dp.toPx() }
+    val tapDriftSlopPx = with(density) { 18.dp.toPx() }
+    val maxGapPx = with(density) { 10.dp.toPx() }
     val altWidthPx = with(density) { 38.dp.toPx() }
+    val langRowHeightPx = with(density) { 42.dp.toPx() }
     val alphaZoneBottomPx = with(density) { ((keyHeight * 3) + (rowSpacing * 2) + 8.dp).toPx() }
     val gridPadHPx = with(density) { 3.dp.toPx() }
     val gridPadVPx = with(density) { 4.dp.toPx() }
+    val previewWidthDp = 52.dp
+    val previewWidthPx = with(density) { previewWidthDp.toPx() }
+    val previewGapPx = with(density) { 10.dp.toPx() }
 
-    fun findKeyAt(pos: Offset): KeyLayoutEntry? {
-        val freshKeys = buildMap {
-            currentRows.forEachIndexed { rIdx, row ->
-                row.forEachIndexed { kIdx, key ->
-                    put(key.id, Triple(key, rIdx, kIdx to row.size))
-                }
-            }
+    fun incrementPress(keyId: String) {
+        pressedKeyCounts[keyId] = (pressedKeyCounts[keyId] ?: 0) + 1
+    }
+
+    fun decrementPress(keyId: String) {
+        val next = (pressedKeyCounts[keyId] ?: 0) - 1
+        if (next <= 0) pressedKeyCounts.remove(keyId) else pressedKeyCounts[keyId] = next
+    }
+
+    fun clearAllActiveState() {
+        activePointers.values.forEach { it.longPressJob?.cancel() }
+        activePointers.clear()
+        pressedKeyCounts.clear()
+        previewEntry = null
+        previewPointerId = null
+        activeAltEntry = null
+        trailPoints.clear()
+    }
+
+    // Cancel stale jobs & prevent stuck keys if KeyboardGrid leaves composition or switches mode
+    DisposableEffect(Unit) {
+        onDispose {
+            clearAllActiveState()
+            spaceLangEntry = null
         }
-        val entries = keyRects.values.mapNotNull { entry ->
-            val fresh = freshKeys[entry.key.id] ?: return@mapNotNull null
-            entry.copy(
-                key = fresh.first,
-                rowIndex = fresh.second,
-                keyIndex = fresh.third.first,
-                rowSize = fresh.third.second
-            )
-        }
-        // Exact hit first
-        entries.firstOrNull { it.bounds.contains(pos) }?.let { return it }
-        // Forgiving nearest key within small margin (prevents missed taps in 5.5dp inter-key gaps!)
-        val maxGapPx = with(density) { 10.dp.toPx() }
-        return entries.minByOrNull { entry ->
-            val dx = when {
-                pos.x < entry.bounds.left -> entry.bounds.left - pos.x
-                pos.x > entry.bounds.right -> pos.x - entry.bounds.right
-                else -> 0f
-            }
-            val dy = when {
-                pos.y < entry.bounds.top -> entry.bounds.top - pos.y
-                pos.y > entry.bounds.bottom -> pos.y - entry.bounds.bottom
-                else -> 0f
-            }
-            hypot(dx, dy)
-        }?.takeIf { entry ->
-            val dx = when {
-                pos.x < entry.bounds.left -> entry.bounds.left - pos.x
-                pos.x > entry.bounds.right -> pos.x - entry.bounds.right
-                else -> 0f
-            }
-            val dy = when {
-                pos.y < entry.bounds.top -> entry.bounds.top - pos.y
-                pos.y > entry.bounds.bottom -> pos.y - entry.bounds.bottom
-                else -> 0f
-            }
-            hypot(dx, dy) <= maxGapPx
+    }
+    LaunchedEffect(rows.size, language) {
+        // Refresh keyRects entries against new rows without keeping stale key IDs
+        val validIds = currentKeyLookup.keys
+        keyRects.keys.retainAll(validIds)
+        if (previewEntry != null && previewEntry!!.key.id !in validIds) {
+            previewEntry = null
+            previewPointerId = null
         }
     }
 
-    // Unified single-surface gesture dispatcher — ZERO overlapping sibling hit-test blockers!
+    fun findKeyAt(pos: Offset): KeyLayoutEntry? {
+        val lookup = currentKeyLookup
+        var exact: KeyLayoutEntry? = null
+        var bestEntry: KeyLayoutEntry? = null
+        var bestDist = Float.MAX_VALUE
+
+        for (raw in keyRects.values) {
+            val fresh = lookup[raw.key.id] ?: continue
+            val b = raw.bounds
+            if (b.contains(pos)) {
+                exact = raw.copy(
+                    key = fresh.first,
+                    rowIndex = fresh.second,
+                    keyIndex = fresh.third.first,
+                    rowSize = fresh.third.second
+                )
+                break
+            }
+            val dx = when {
+                pos.x < b.left -> b.left - pos.x
+                pos.x > b.right -> pos.x - b.right
+                else -> 0f
+            }
+            val dy = when {
+                pos.y < b.top -> b.top - pos.y
+                pos.y > b.bottom -> pos.y - b.bottom
+                else -> 0f
+            }
+            val d = hypot(dx, dy)
+            if (d <= maxGapPx && d < bestDist) {
+                bestDist = d
+                bestEntry = raw.copy(
+                    key = fresh.first,
+                    rowIndex = fresh.second,
+                    keyIndex = fresh.third.first,
+                    rowSize = fresh.third.second
+                )
+            }
+        }
+        return exact ?: bestEntry
+    }
+
+    fun isPreviewable(key: KeySpec): Boolean =
+        currentCharPreviewEnabled && (key.type == KeyType.CHAR || key.type == KeyType.BANGLA_HASANTA)
+
+    fun freshKeyOf(entry: KeyLayoutEntry): KeySpec =
+        currentKeyLookup[entry.key.id]?.first ?: entry.key
+
+    val canSwipeCurrent by rememberUpdatedState(currentSwipeEnabled)
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .onGloballyPositioned { gridCoordinates = it }
+            .onGloballyPositioned {
+                gridCoordinates = it
+                gridWidthPx = it.size.width
+            }
             .drawWithContent {
                 drawContent()
                 val activePts = if (trailPoints.size >= 2) trailPoints else trailFadePoints
                 val alphaFactor = if (trailPoints.size >= 2) 1f else trailAlpha.value
                 if (activePts.size >= 2 && alphaFactor > 0.02f) {
-                    val path = Path().apply {
-                        moveTo(activePts.first().x, activePts.first().y)
-                        for (i in 1 until activePts.size) {
-                            lineTo(activePts[i].x, activePts[i].y)
-                        }
+                    trailPath.reset()
+                    trailPath.moveTo(activePts[0].x, activePts[0].y)
+                    for (i in 1 until activePts.size) {
+                        trailPath.lineTo(activePts[i].x, activePts[i].y)
                     }
                     drawPath(
-                        path = path,
+                        path = trailPath,
                         color = colors.accent.copy(alpha = 0.24f * alphaFactor),
                         style = Stroke(width = 16f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                     )
                     drawPath(
-                        path = path,
+                        path = trailPath,
                         color = colors.accent.copy(alpha = 0.80f * alphaFactor),
                         style = Stroke(width = 6.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                     )
                 }
             }
             .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    down.consume()
-
-                    val downEntry = findKeyAt(down.position)
-                    if (downEntry == null) {
-                        // Still allow starting nothing cleanly without leaking state
-                        pressedKeyId = null
-                        activeAltEntry = null
-                        trailPoints.clear()
-                        return@awaitEachGesture
-                    }
-
-                    val downKey = downEntry.key
-                    pressedKeyId = downKey.id
-                    activeAltEntry = null
-                    selectedAltIndex = 0
-                    trailPoints.clear()
-
-                    var currentEntry: KeyLayoutEntry = downEntry
-                    var didRepeatBackspace = false
-                    var didLongPressGlobe = false
-                    var didShowAlternates = false
-                    var didDragSpace = false
-                    var didSwipe = false
-                    var didShiftSlide = false
-                    var totalSpaceDrag = 0f
-                    var lastSwipePos = down.position
-                    val startPos = down.position
-
-                    val longPressJob = when {
-                        downKey.type == KeyType.BACKSPACE -> scope.launch {
-                            delay(340L)
-                            didRepeatBackspace = true
-                            while (true) {
-                                currentOnKeyPress(downKey)
-                                delay(58L)
-                            }
-                        }
-
-                        downKey.type == KeyType.GLOBE -> scope.launch {
-                            delay(420L)
-                            didLongPressGlobe = true
-                            currentOnGlobeLong()
-                        }
-
-                        currentLongPressEnabled && downKey.alternates.isNotEmpty() && !didSwipe -> scope.launch {
-                            delay(300L)
-                            if (!didSwipe) {
-                                didShowAlternates = true
-                                activeAltEntry = downEntry
-                                selectedAltIndex = 0
-                            }
-                        }
-
-                        else -> null
-                    }
-
-                    var pointerActive = true
-                    while (pointerActive) {
+                awaitPointerEventScope {
+                    while (true) {
                         val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id }
-                        if (change == null || !change.pressed) {
-                            pointerActive = false
-                            continue
-                        }
-                        val pos = change.position
-                        val moveFromStart = hypot(pos.x - startPos.x, pos.y - startPos.y)
+                        val changes = event.changes
 
-                        when {
-                            // Mode A: Spacebar trackpad cursor drag
-                            downKey.type == KeyType.SPACE -> {
-                                val dx = change.positionChange().x
-                                totalSpaceDrag += dx
-                                if (!didDragSpace && abs(totalSpaceDrag) > spaceDragSlopPx) {
-                                    didDragSpace = true
-                                    currentOnSpaceStart()
-                                }
-                                if (didDragSpace) {
+                        for (change in changes) {
+                            when {
+                                // === ACTION_DOWN / ACTION_POINTER_DOWN ===
+                                change.changedToDownIgnoreConsumed() -> {
+                                    // Dismiss open spacebar language popup if user taps outside onto a key
+                                    if (spaceLangEntry != null && activePointers.isEmpty()) {
+                                        spaceLangEntry = null
+                                    }
+
+                                    val entry = findKeyAt(change.position) ?: continue
                                     change.consume()
-                                    currentOnSpaceDelta(dx)
-                                }
-                            }
 
-                            // Mode B: Long-press alternate character sliding selection
-                            didShowAlternates -> {
-                                val entry = activeAltEntry
-                                if (entry != null) {
-                                    val alts = entry.key.alternates
-                                    val relX = pos.x - entry.bounds.center.x + (alts.size * altWidthPx / 2f)
-                                    selectedAltIndex = (relX / altWidthPx).toInt().coerceIn(0, alts.lastIndex)
-                                }
-                                change.consume()
-                            }
+                                    // Chronological iOS two-thumb rollover:
+                                    // When a new CHAR key goes down while an earlier CHAR pointer is still
+                                    // resting (not swiping / not showing alternates), commit the earlier one
+                                    // right now in exact tap order so fast typing never transposes or drops keys!
+                                    if (entry.key.type == KeyType.CHAR || entry.key.type == KeyType.SPACE || entry.key.type == KeyType.BACKSPACE) {
+                                        for (prev in activePointers.values) {
+                                            if (!prev.committed &&
+                                                !prev.didSwipe &&
+                                                !prev.didShowAlternates &&
+                                                !prev.didLongPressSpace &&
+                                                !prev.didDragSpace &&
+                                                !prev.didRepeatBackspace &&
+                                                (prev.currentEntry.key.type == KeyType.CHAR ||
+                                                    prev.currentEntry.key.type == KeyType.BANGLA_HASANTA)
+                                            ) {
+                                                prev.longPressJob?.cancel()
+                                                prev.committed = true
+                                                currentOnKeyPress(freshKeyOf(prev.currentEntry))
+                                            }
+                                        }
+                                    }
 
-                            // Mode C: Shift-and-slide to uppercase letter
-                            downKey.type == KeyType.SHIFT && moveFromStart > spaceDragSlopPx -> {
-                                val hovered = findKeyAt(pos)
-                                if (hovered != null && hovered.key.type == KeyType.CHAR) {
-                                    didShiftSlide = true
-                                    currentEntry = hovered
-                                    pressedKeyId = hovered.key.id
-                                }
-                                change.consume()
-                            }
+                                    val ptr = ActivePointer(
+                                        id = change.id,
+                                        startPos = change.position,
+                                        currentEntry = entry
+                                    )
+                                    activePointers[change.id] = ptr
+                                    incrementPress(entry.key.id)
 
-                            // Mode D: QuickPath continuous swipe typing across English rows 0..2
-                            currentSwipeEnabled &&
-                                downKey.type == KeyType.CHAR &&
-                                downEntry.rowIndex in 0..2 &&
-                                (didSwipe || moveFromStart > swipeStartSlopPx) -> {
-                                if (!didSwipe) {
-                                    didSwipe = true
-                                    longPressJob?.cancel()
-                                    pressedKeyId = null
-                                    trailPoints.add(startPos)
-                                }
-                                change.consume()
-                                if (hypot(pos.x - lastSwipePos.x, pos.y - lastSwipePos.y) > 4f) {
-                                    trailPoints.add(pos)
-                                    lastSwipePos = pos
-                                }
-                            }
+                                    if (isPreviewable(entry.key)) {
+                                        previewEntry = entry
+                                        previewPointerId = change.id
+                                    }
 
-                            // Mode E: Slight finger drift while tapping -> keep pressed key responsive
-                            else -> {
-                                // Only switch pressed key on moderate tap drift if not swiping
-                                if (!didRepeatBackspace && !didLongPressGlobe && moveFromStart > with(density) { 18.dp.toPx() }) {
-                                    if (!currentSwipeEnabled || downKey.type != KeyType.CHAR) {
-                                        val hovered = findKeyAt(pos)
-                                        if (hovered != null && hovered.key.id != currentEntry.key.id) {
-                                            longPressJob?.cancel()
-                                            currentEntry = hovered
-                                            pressedKeyId = hovered.key.id
+                                    val downKey = entry.key
+                                    ptr.longPressJob = when {
+                                        downKey.type == KeyType.BACKSPACE -> scope.launch {
+                                            delay(BACKSPACE_REPEAT_INITIAL_MS)
+                                            if (activePointers[change.id] === ptr && !ptr.committed) {
+                                                ptr.didRepeatBackspace = true
+                                                while (activePointers[change.id] === ptr) {
+                                                    currentOnKeyPress(freshKeyOf(ptr.currentEntry))
+                                                    delay(BACKSPACE_REPEAT_INTERVAL_MS)
+                                                }
+                                            }
+                                        }
+
+                                        downKey.type == KeyType.SPACE && currentEnabledLanguages.size > 1 -> scope.launch {
+                                            delay(SPACE_LONG_PRESS_MS)
+                                            if (activePointers[change.id] === ptr && !ptr.didDragSpace && !ptr.committed) {
+                                                ptr.didLongPressSpace = true
+                                                val langs = currentEnabledLanguages
+                                                selectedSpaceLangIdx = langs.indexOf(currentLanguage).coerceAtLeast(0)
+                                                spaceLangEntry = ptr.currentEntry
+                                            }
+                                        }
+
+                                        downKey.type == KeyType.GLOBE -> scope.launch {
+                                            delay(GLOBE_LONG_PRESS_MS)
+                                            if (activePointers[change.id] === ptr && !ptr.committed) {
+                                                ptr.didLongPressGlobe = true
+                                                currentOnGlobeLong()
+                                            }
+                                        }
+
+                                        currentLongPressEnabled && downKey.alternates.isNotEmpty() -> scope.launch {
+                                            delay(ALTERNATES_LONG_PRESS_MS)
+                                            if (activePointers[change.id] === ptr && !ptr.didSwipe && !ptr.committed && activePointers.size == 1) {
+                                                ptr.didShowAlternates = true
+                                                if (previewPointerId == change.id) {
+                                                    previewEntry = null
+                                                    previewPointerId = null
+                                                }
+                                                activeAltEntry = ptr.currentEntry
+                                                selectedAltIndex = 0
+                                            }
+                                        }
+
+                                        else -> null
+                                    }
+                                }
+
+                                // === ACTION_UP / ACTION_POINTER_UP / CANCEL ===
+                                change.changedToUpIgnoreConsumed() -> {
+                                    val ptr = activePointers.remove(change.id) ?: continue
+                                    ptr.longPressJob?.cancel()
+                                    decrementPress(ptr.currentEntry.key.id)
+
+                                    if (previewPointerId == change.id) {
+                                        previewEntry = null
+                                        previewPointerId = null
+                                    }
+
+                                    when {
+                                        ptr.didLongPressSpace -> {
+                                            // If user slid inside the popup onto a different language, switch immediately;
+                                            // otherwise leave popup open so they can tap any language cleanly.
+                                            val langs = currentEnabledLanguages
+                                            val picked = langs.getOrNull(selectedSpaceLangIdx)
+                                            if (picked != null && picked != currentLanguage) {
+                                                currentOnSelectLanguage(picked)
+                                                spaceLangEntry = null
+                                            }
+                                        }
+
+                                        ptr.didDragSpace -> currentOnSpaceEnd()
+
+                                        ptr.didSwipe && trailPoints.size >= 4 -> {
+                                            val w = (gridWidthPx - gridPadHPx * 2).coerceAtLeast(1f)
+                                            val h = (alphaZoneBottomPx - gridPadVPx).coerceAtLeast(1f)
+                                            val normalized = ArrayList<NormalizedPoint>(trailPoints.size)
+                                            for (i in 0 until trailPoints.size) {
+                                                val pt = trailPoints[i]
+                                                normalized.add(
+                                                    NormalizedPoint(
+                                                        x = ((pt.x - gridPadHPx) / w).coerceIn(0f, 1f),
+                                                        y = ((pt.y - gridPadVPx) / h).coerceIn(0f, 1f)
+                                                    )
+                                                )
+                                            }
+                                            currentOnSwipe(normalized)
+                                        }
+
+                                        ptr.didShowAlternates -> {
+                                            val alts = activeAltEntry?.key?.alternates
+                                            if (!alts.isNullOrEmpty()) {
+                                                currentOnAlternate(alts[selectedAltIndex.coerceIn(0, alts.lastIndex)])
+                                            }
+                                            activeAltEntry = null
+                                        }
+
+                                        ptr.didShiftSlide -> {
+                                            val fresh = freshKeyOf(ptr.currentEntry)
+                                            currentOnKeyPress(fresh.copy(output = fresh.output.uppercase()))
+                                        }
+
+                                        ptr.didRepeatBackspace || ptr.didLongPressGlobe || ptr.committed -> Unit
+
+                                        else -> {
+                                            currentOnKeyPress(freshKeyOf(ptr.currentEntry))
+                                        }
+                                    }
+
+                                    if (ptr.didSwipe) {
+                                        if (trailPoints.size >= 2) {
+                                            trailFadePoints.clear()
+                                            trailFadePoints.addAll(trailPoints)
+                                            trailPoints.clear()
+                                            scope.launch {
+                                                trailAlpha.snapTo(1f)
+                                                if (motion.isActive) {
+                                                    trailAlpha.animateTo(0f, motion.layoutTween())
+                                                } else {
+                                                    trailAlpha.snapTo(0f)
+                                                }
+                                                trailFadePoints.clear()
+                                            }
+                                        } else {
+                                            trailPoints.clear()
+                                        }
+                                    }
+                                }
+
+                                // === ACTION_MOVE ===
+                                change.pressed -> {
+                                    val ptr = activePointers[change.id] ?: continue
+                                    val pos = change.position
+                                    val moveFromStart = hypot(pos.x - ptr.startPos.x, pos.y - ptr.startPos.y)
+                                    val initialKey = ptr.currentEntry.key
+
+                                    when {
+                                        // Mode A: Spacebar long-press language selector slide-to-select
+                                        ptr.didLongPressSpace -> {
+                                            val entry = spaceLangEntry
+                                            val langs = currentEnabledLanguages
+                                            if (entry != null && langs.isNotEmpty()) {
+                                                val popupBottom = entry.bounds.top - with(density) { 12.dp.toPx() }
+                                                val popupTop = popupBottom - (langs.size * langRowHeightPx)
+                                                if (pos.y <= popupBottom + with(density) { 24.dp.toPx() } && pos.y >= popupTop - with(density) { 24.dp.toPx() }) {
+                                                    val idx = ((pos.y - popupTop) / langRowHeightPx).toInt().coerceIn(0, langs.lastIndex)
+                                                    selectedSpaceLangIdx = idx
+                                                } else if (abs(pos.x - ptr.startPos.x) > with(density) { 36.dp.toPx() }) {
+                                                    val dir = if (pos.x > ptr.startPos.x) 1 else -1
+                                                    val base = langs.indexOf(currentLanguage).coerceAtLeast(0)
+                                                    selectedSpaceLangIdx = (base + dir).coerceIn(0, langs.lastIndex)
+                                                }
+                                            }
+                                            change.consume()
+                                        }
+
+                                        // Mode B: Spacebar trackpad cursor drag (cancels long-press timer cleanly!)
+                                        initialKey.type == KeyType.SPACE && !ptr.didLongPressSpace -> {
+                                            val dx = change.positionChange().x
+                                            ptr.totalSpaceDrag += dx
+                                            if (!ptr.didDragSpace && abs(ptr.totalSpaceDrag) > spaceDragSlopPx) {
+                                                ptr.longPressJob?.cancel()
+                                                ptr.didDragSpace = true
+                                                currentOnSpaceStart()
+                                            }
+                                            if (ptr.didDragSpace) {
+                                                change.consume()
+                                                currentOnSpaceDelta(dx)
+                                            }
+                                        }
+
+                                        // Mode C: Long-press alternate character sliding selection
+                                        ptr.didShowAlternates -> {
+                                            val entry = activeAltEntry
+                                            if (entry != null) {
+                                                val alts = entry.key.alternates
+                                                val relX = pos.x - entry.bounds.center.x + (alts.size * altWidthPx / 2f)
+                                                selectedAltIndex = (relX / altWidthPx).toInt().coerceIn(0, alts.lastIndex)
+                                            }
+                                            change.consume()
+                                        }
+
+                                        // Mode D: Shift-and-slide to uppercase letter
+                                        initialKey.type == KeyType.SHIFT && moveFromStart > spaceDragSlopPx -> {
+                                            val hovered = findKeyAt(pos)
+                                            if (hovered != null && hovered.key.type == KeyType.CHAR && hovered.key.id != ptr.currentEntry.key.id) {
+                                                decrementPress(ptr.currentEntry.key.id)
+                                                ptr.didShiftSlide = true
+                                                ptr.currentEntry = hovered
+                                                incrementPress(hovered.key.id)
+                                                if (isPreviewable(hovered.key)) {
+                                                    previewEntry = hovered
+                                                    previewPointerId = change.id
+                                                }
+                                            }
+                                            change.consume()
+                                        }
+
+                                        // Mode E: QuickPath continuous swipe typing (single pointer only!)
+                                        activePointers.size == 1 &&
+                                            canSwipeCurrent &&
+                                            initialKey.type == KeyType.CHAR &&
+                                            ptr.currentEntry.rowIndex in 0..2 &&
+                                            !ptr.committed &&
+                                            (ptr.didSwipe || moveFromStart > swipeStartSlopPx) -> {
+                                            if (!ptr.didSwipe) {
+                                                ptr.didSwipe = true
+                                                ptr.longPressJob?.cancel()
+                                                decrementPress(ptr.currentEntry.key.id)
+                                                if (previewPointerId == change.id) {
+                                                    previewEntry = null
+                                                    previewPointerId = null
+                                                }
+                                                trailPoints.clear()
+                                                trailPoints.add(ptr.startPos)
+                                            }
+                                            change.consume()
+                                            if (hypot(pos.x - ptr.lastSwipePos.x, pos.y - ptr.lastSwipePos.y) > 4f) {
+                                                trailPoints.add(pos)
+                                                ptr.lastSwipePos = pos
+                                            }
+                                        }
+
+                                        // Mode F: Finger drift to adjacent key during non-swipe press
+                                        !ptr.didRepeatBackspace &&
+                                            !ptr.didLongPressGlobe &&
+                                            !ptr.committed &&
+                                            moveFromStart > tapDriftSlopPx &&
+                                            (!canSwipeCurrent || initialKey.type != KeyType.CHAR) -> {
+                                            val hovered = findKeyAt(pos)
+                                            if (hovered != null && hovered.key.id != ptr.currentEntry.key.id) {
+                                                ptr.longPressJob?.cancel()
+                                                decrementPress(ptr.currentEntry.key.id)
+                                                ptr.currentEntry = hovered
+                                                incrementPress(hovered.key.id)
+                                                if (isPreviewable(hovered.key)) {
+                                                    previewEntry = hovered
+                                                    previewPointerId = change.id
+                                                } else if (previewPointerId == change.id) {
+                                                    previewEntry = null
+                                                    previewPointerId = null
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                    }
 
-                    longPressJob?.cancel()
-
-                    // Resolve final gesture cleanly — guaranteed single emission!
-                    when {
-                        didDragSpace -> currentOnSpaceEnd()
-
-                        didSwipe && trailPoints.size >= 4 -> {
-                            val w = (size.width - gridPadHPx * 2).coerceAtLeast(1f)
-                            val h = (alphaZoneBottomPx - gridPadVPx).coerceAtLeast(1f)
-                            val normalized = trailPoints.map { pt ->
-                                NormalizedPoint(
-                                    x = ((pt.x - gridPadHPx) / w).coerceIn(0f, 1f),
-                                    y = ((pt.y - gridPadVPx) / h).coerceIn(0f, 1f)
-                                )
+                        // Guard against silently cancelled/dropped pointers (e.g. system gesture interception)
+                        val liveIds = HashSet<PointerId>(changes.size)
+                        for (c in changes) if (c.pressed) liveIds.add(c.id)
+                        val stale = activePointers.keys.filter { it !in liveIds }
+                        for (staleId in stale) {
+                            val ptr = activePointers.remove(staleId) ?: continue
+                            ptr.longPressJob?.cancel()
+                            decrementPress(ptr.currentEntry.key.id)
+                            if (previewPointerId == staleId) {
+                                previewEntry = null
+                                previewPointerId = null
                             }
-                            currentOnSwipe(normalized)
+                            if (ptr.didDragSpace) currentOnSpaceEnd()
+                            if (ptr.didShowAlternates) activeAltEntry = null
                         }
-
-                        didShowAlternates -> {
-                            val alts = activeAltEntry?.key?.alternates
-                            if (!alts.isNullOrEmpty()) {
-                                currentOnAlternate(alts[selectedAltIndex.coerceIn(0, alts.lastIndex)])
-                            }
-                        }
-
-                        didShiftSlide -> {
-                            currentOnKeyPress(currentEntry.key.copy(output = currentEntry.key.output.uppercase()))
-                        }
-
-                        didRepeatBackspace || didLongPressGlobe -> Unit
-
-                        else -> currentOnKeyPress(currentEntry.key)
-                    }
-
-                    pressedKeyId = null
-                    activeAltEntry = null
-                    if (trailPoints.size >= 2) {
-                        trailFadePoints.clear()
-                        trailFadePoints.addAll(trailPoints)
-                        trailPoints.clear()
-                        scope.launch {
-                            trailAlpha.snapTo(1f)
-                            if (motion.isActive) {
-                                trailAlpha.animateTo(0f, motion.layoutTween())
-                            } else {
-                                trailAlpha.snapTo(0f)
-                            }
-                            trailFadePoints.clear()
-                        }
-                    } else {
-                        trailPoints.clear()
                     }
                 }
             }
@@ -447,13 +677,11 @@ fun KeyboardGrid(
                             Spacer(modifier = Modifier.weight(2.2f))
                         }
 
-                        val isPressed = pressedKeyId == key.id
+                        val isPressed = (pressedKeyCounts[key.id] ?: 0) > 0
                         val isAltOpen = activeAltEntry?.key?.id == key.id
 
                         IosKeyVisual(
                             key = key,
-                            keyIndexInRow = keyIdx,
-                            rowSize = row.size,
                             colors = colors,
                             glass = glass,
                             motion = motion,
@@ -461,14 +689,10 @@ fun KeyboardGrid(
                             shiftState = shiftState,
                             banglaShifted = banglaShifted,
                             isPressed = isPressed,
-                            showPreview = characterPreviewEnabled &&
-                                !isNumberPad &&
-                                isPressed &&
-                                !isAltOpen &&
-                                (key.type == KeyType.CHAR || key.type == KeyType.BANGLA_HASANTA),
-                            showAlternates = isAltOpen,
-                            selectedAltIndex = selectedAltIndex,
-                            showAltHintDot = longPressAlternatesEnabled && !isNumberPad && key.type == KeyType.CHAR && key.alternates.isNotEmpty(),
+                            showAltHintDot = longPressAlternatesEnabled && !isNumberPad &&
+                                (key.type == KeyType.CHAR || key.type == KeyType.BANGLA_HASANTA) &&
+                                key.alternates.isNotEmpty(),
+                            showSpaceLangDot = key.type == KeyType.SPACE && enabledLanguages.size > 1,
                             keyHeight = keyHeight,
                             isNumberPad = isNumberPad,
                             modifier = Modifier
@@ -490,14 +714,225 @@ fun KeyboardGrid(
                 }
             }
         }
+
+        // === Single reusable edge-clamped key preview popup (zero flicker, zero touch interception!) ===
+        val activePrev = previewEntry
+        if (characterPreviewEnabled && !isNumberPad && activePrev != null && activeAltEntry == null) {
+            val prevKey = freshKeyOf(activePrev)
+            val fontFamily = if (language == KeyboardLanguage.BANGLA && prevKey.type == KeyType.CHAR) {
+                BanglaFontFamily
+            } else {
+                InterFontFamily
+            }
+            val rawX = activePrev.bounds.center.x - (previewWidthPx / 2f)
+            val maxX = (gridWidthPx - previewWidthPx - with(density) { 4.dp.toPx() }).coerceAtLeast(4f)
+            val clampedX = rawX.coerceIn(with(density) { 4.dp.toPx() }, maxX).roundToInt()
+            val popupHeightPx = with(density) { (keyHeight + 12.dp).toPx() }
+            val popupY = (activePrev.bounds.top - popupHeightPx - previewGapPx).roundToInt()
+
+            val bloom = remember { Animatable(if (motion.isActive) 0.88f else 1f) }
+            LaunchedEffect(activePrev.key.id) {
+                if (motion.isActive) {
+                    bloom.snapTo(0.88f)
+                    bloom.animateTo(1f, motion.popupSpring())
+                } else {
+                    bloom.snapTo(1f)
+                }
+            }
+
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(clampedX, popupY),
+                properties = PopupProperties(
+                    focusable = false,
+                    clippingEnabled = false,
+                    dismissOnClickOutside = false,
+                    dismissOnBackPress = false
+                )
+            ) {
+                Surface(
+                    shape = RoundedCornerShape((glass.cornerRadiusDp + 5f).coerceAtMost(16f).dp),
+                    color = colors.popupBg,
+                    shadowElevation = if (glass.isGlassActive) 12.dp else 7.dp,
+                    modifier = Modifier
+                        .width(previewWidthDp)
+                        .height(keyHeight + 12.dp)
+                        .graphicsLayer {
+                            scaleX = bloom.value
+                            scaleY = bloom.value
+                        }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = if (prevKey.type == KeyType.BANGLA_HASANTA) "্" else prevKey.label,
+                            color = colors.popupText,
+                            fontFamily = fontFamily,
+                            fontSize = 31.sp,
+                            fontWeight = FontWeight.Normal
+                        )
+                    }
+                }
+            }
+        }
+
+        // === Edge-aware long-press alternate character selector ===
+        val altEntry = activeAltEntry
+        if (altEntry != null && altEntry.key.alternates.isNotEmpty()) {
+            val fontFamily = if (language == KeyboardLanguage.BANGLA && altEntry.key.type == KeyType.CHAR) {
+                BanglaFontFamily
+            } else {
+                InterFontFamily
+            }
+            val alts = altEntry.key.alternates
+            val totalEstPx = with(density) { ((alts.size * 38) + 12).dp.toPx() }
+            val rawX = altEntry.bounds.center.x - (totalEstPx / 2f)
+            val clampedX = rawX.coerceIn(
+                with(density) { 4.dp.toPx() },
+                (gridWidthPx - totalEstPx - with(density) { 4.dp.toPx() }).coerceAtLeast(4f)
+            ).roundToInt()
+            val popupY = (altEntry.bounds.top - with(density) { 58.dp.toPx() }).roundToInt()
+
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(clampedX, popupY),
+                properties = PopupProperties(
+                    focusable = false,
+                    clippingEnabled = false,
+                    dismissOnClickOutside = false,
+                    dismissOnBackPress = false
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .shadow(12.dp, RoundedCornerShape(14.dp))
+                        .liquidGlassCard(glass, RoundedCornerShape(14.dp), elevation = 10.dp)
+                        .padding(horizontal = 5.dp, vertical = 5.dp)
+                        .wrapContentWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    alts.forEachIndexed { idx, alt ->
+                        val selected = idx == selectedAltIndex
+                        val pillColor by animateColorAsState(
+                            targetValue = if (selected) colors.popupHighlightBg else Color.Transparent,
+                            animationSpec = motion.keySpring(),
+                            label = "alt_pill"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(if (alt.length > 2) 48.dp else 36.dp)
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(pillColor),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = alt,
+                                color = if (selected) colors.popupHighlightText else colors.popupText,
+                                fontFamily = fontFamily,
+                                fontSize = if (alt.length > 2) 13.sp else 20.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // === Spacebar Long-Press Floating Liquid Glass Language Selector ===
+        val spEntry = spaceLangEntry
+        if (spEntry != null && enabledLanguages.size > 1) {
+            val popupWidthDp = 216.dp
+            val popupWidthPx = with(density) { popupWidthDp.toPx() }
+            val popupHeightPx = (enabledLanguages.size * langRowHeightPx) + with(density) { 12.dp.toPx() }
+            val rawX = spEntry.bounds.center.x - (popupWidthPx / 2f)
+            val clampedX = rawX.coerceIn(
+                with(density) { 8.dp.toPx() },
+                (gridWidthPx - popupWidthPx - with(density) { 8.dp.toPx() }).coerceAtLeast(8f)
+            ).roundToInt()
+            val popupY = (spEntry.bounds.top - popupHeightPx - with(density) { 12.dp.toPx() }).roundToInt()
+
+            val popScale = remember { Animatable(if (motion.isActive) 0.90f else 1f) }
+            LaunchedEffect(Unit) {
+                if (motion.isActive) popScale.animateTo(1f, motion.popupSpring()) else popScale.snapTo(1f)
+            }
+
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(clampedX, popupY),
+                onDismissRequest = { spaceLangEntry = null },
+                properties = PopupProperties(
+                    focusable = false,
+                    clippingEnabled = false,
+                    dismissOnClickOutside = true,
+                    dismissOnBackPress = true
+                )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .width(popupWidthDp)
+                        .graphicsLayer {
+                            scaleX = popScale.value
+                            scaleY = popScale.value
+                        }
+                        .shadow(14.dp, RoundedCornerShape(16.dp))
+                        .liquidGlassCard(glass, RoundedCornerShape(16.dp), elevation = 12.dp)
+                        .padding(vertical = 6.dp, horizontal = 6.dp)
+                        .testTag("spacebar_language_popup"),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    enabledLanguages.forEachIndexed { idx, lang ->
+                        val isHighlighted = idx == selectedSpaceLangIdx
+                        val isActive = lang == language
+                        val rowBg by animateColorAsState(
+                            targetValue = when {
+                                isHighlighted -> colors.popupHighlightBg.copy(alpha = if (colors.isDark) 0.30f else 0.14f)
+                                else -> Color.Transparent
+                            },
+                            animationSpec = motion.keySpring(),
+                            label = "space_lang_bg"
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(rowBg)
+                                .clickable {
+                                    currentOnSelectLanguage(lang)
+                                    spaceLangEntry = null
+                                }
+                                .padding(horizontal = 12.dp)
+                                .testTag("space_lang_option_${lang.code}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "${lang.displayName}  ·  ${lang.nativeName}",
+                                color = if (isHighlighted && colors.isDark) Color.White else colors.popupText,
+                                fontFamily = if (lang == KeyboardLanguage.BANGLA) BanglaFontFamily else InterFontFamily,
+                                fontSize = 14.sp,
+                                fontWeight = if (isActive || isHighlighted) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                            if (isActive) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "Active language",
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
 private fun IosKeyVisual(
     key: KeySpec,
-    keyIndexInRow: Int,
-    rowSize: Int,
     colors: IosKeyboardColors,
     glass: GlassMaterialSpec,
     motion: KeyboardMotionSpec,
@@ -505,10 +940,8 @@ private fun IosKeyVisual(
     shiftState: ShiftState,
     banglaShifted: Boolean,
     isPressed: Boolean,
-    showPreview: Boolean,
-    showAlternates: Boolean,
-    selectedAltIndex: Int,
     showAltHintDot: Boolean,
+    showSpaceLangDot: Boolean,
     keyHeight: Dp,
     isNumberPad: Boolean,
     modifier: Modifier,
@@ -534,14 +967,20 @@ private fun IosKeyVisual(
     val pressScale by animateFloatAsState(
         targetValue = when {
             !isPressed -> 1f
-            key.type != KeyType.CHAR -> 0.945f
-            else -> 0.972f
+            key.type == KeyType.SPACE -> 0.985f
+            key.type != KeyType.CHAR -> 0.935f
+            else -> 0.962f
         },
         animationSpec = motion.keySpring(),
         label = "key_scale"
     )
+    val pressDipPx by animateFloatAsState(
+        targetValue = if (isPressed && motion.isActive) with(density) { 1.1.dp.toPx() } else 0f,
+        animationSpec = motion.keySpring(),
+        label = "key_dip"
+    )
     val lipCompression by animateDpAsState(
-        targetValue = if (isPressed) 0.4.dp else 1.5.dp,
+        targetValue = if (isPressed) 0.35.dp else 1.5.dp,
         animationSpec = motion.keySpring(),
         label = "key_lip"
     )
@@ -555,19 +994,11 @@ private fun IosKeyVisual(
 
     val cornerDp = if (isNumberPad) glass.padCornerDp else glass.keyCornerDp
     val cornerPx = with(density) { cornerDp.toPx() }
-    val shape = RoundedCornerShape(cornerDp)
+    val shape = remember(cornerDp) { RoundedCornerShape(cornerDp) }
     val fontFamily = if (language == KeyboardLanguage.BANGLA && key.type == KeyType.CHAR) {
         BanglaFontFamily
     } else {
         InterFontFamily
-    }
-
-    val previewOffsetXPx = remember(keyIndexInRow, rowSize, density) {
-        when {
-            keyIndexInRow == 0 -> with(density) { 10.dp.toPx().roundToInt() }
-            keyIndexInRow == rowSize - 1 -> with(density) { (-10).dp.toPx().roundToInt() }
-            else -> 0
-        }
     }
 
     val talkBackDesc = when (key.type) {
@@ -581,7 +1012,7 @@ private fun IosKeyVisual(
         KeyType.GLOBE -> "Switch language"
         KeyType.EMOJI -> "Emoji keyboard"
         KeyType.MIC -> "Voice typing"
-        KeyType.SPACE -> "Space, slide to move cursor"
+        KeyType.SPACE -> if (showSpaceLangDot) "Space. Slide to move cursor, hold to switch language" else "Space, slide to move cursor"
         KeyType.RETURN -> key.label.ifEmpty { "Return" }
         KeyType.BANGLA_HASANTA -> "Bangla conjunct hasanta"
         else -> key.label
@@ -593,6 +1024,7 @@ private fun IosKeyVisual(
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
+                translationY = pressDipPx
             }
             .testTag("key_${key.id}")
             .semantics {
@@ -607,7 +1039,8 @@ private fun IosKeyVisual(
         // Key bottom depth lip shadow
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .height(keyHeight)
                 .padding(top = 1.dp)
                 .clip(shape)
                 .background(colors.keyShadow)
@@ -616,7 +1049,8 @@ private fun IosKeyVisual(
         // Elevated Liquid Glass keycap face with directional lighting & press compression
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .height(keyHeight)
                 .padding(bottom = lipCompression)
                 .clip(shape)
                 .background(bgColor)
@@ -629,7 +1063,6 @@ private fun IosKeyVisual(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            // Whisper-quiet micro-dot hint for keys with long-press alternate characters
             if (showAltHintDot) {
                 Box(
                     modifier = Modifier
@@ -652,7 +1085,7 @@ private fun IosKeyVisual(
                     imageVector = Icons.Outlined.SentimentSatisfied,
                     contentDescription = null,
                     tint = glyphColor,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(21.dp)
                 )
                 KeyType.MIC -> Icon(
                     imageVector = Icons.Rounded.Mic,
@@ -664,14 +1097,14 @@ private fun IosKeyVisual(
                     text = key.label,
                     color = glyphColor.copy(alpha = 0.85f),
                     fontFamily = if (language == KeyboardLanguage.BANGLA) BanglaFontFamily else InterFontFamily,
-                    fontSize = 15.sp,
+                    fontSize = 14.5.sp,
                     fontWeight = FontWeight.Normal
                 )
                 KeyType.RETURN, KeyType.MODE_SWITCH, KeyType.DOT_COM -> Text(
                     text = key.label,
                     color = glyphColor,
                     fontFamily = InterFontFamily,
-                    fontSize = if (key.label.length > 4) 14.5.sp else 15.5.sp,
+                    fontSize = if (key.label.length > 4) 14.sp else 15.sp,
                     fontWeight = if (isReturnBlue) FontWeight.Medium else FontWeight.Normal
                 )
                 KeyType.CHAR, KeyType.BANGLA_HASANTA -> {
@@ -689,94 +1122,6 @@ private fun IosKeyVisual(
                         fontWeight = FontWeight.Normal,
                         modifier = Modifier.offset(y = if (isLower) (-1).dp else 0.dp)
                     )
-                }
-            }
-        }
-
-        // Edge-aware keycap popup preview balloon with spring bloom
-        if (showPreview) {
-            val offsetY = with(density) { -(keyHeight.toPx() + 10.dp.toPx()).roundToInt() }
-            val popupScale = remember { Animatable(if (motion.isActive) 0.88f else 1f) }
-            androidx.compose.runtime.LaunchedEffect(Unit) {
-                if (motion.isActive) popupScale.animateTo(1f, motion.popupSpring())
-                else popupScale.snapTo(1f)
-            }
-            Popup(
-                alignment = Alignment.TopCenter,
-                offset = IntOffset(previewOffsetXPx, offsetY),
-                properties = PopupProperties(focusable = false, clippingEnabled = false)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape((glass.cornerRadiusDp + 5f).coerceAtMost(16f).dp),
-                    color = colors.popupBg,
-                    shadowElevation = if (glass.isGlassActive) 12.dp else 7.dp,
-                    modifier = Modifier
-                        .width(52.dp)
-                        .height(keyHeight + 12.dp)
-                        .graphicsLayer {
-                            scaleX = popupScale.value
-                            scaleY = popupScale.value
-                        }
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = if (key.type == KeyType.BANGLA_HASANTA) "্" else key.label,
-                            color = colors.popupText,
-                            fontFamily = fontFamily,
-                            fontSize = 31.sp,
-                            fontWeight = FontWeight.Normal
-                        )
-                    }
-                }
-            }
-        }
-
-        // Edge-aware long-press alternate character selector
-        if (showAlternates && key.alternates.isNotEmpty()) {
-            val offsetY = with(density) { -(keyHeight.toPx() + 14.dp.toPx()).roundToInt() }
-            val align = when {
-                keyIndexInRow <= 1 -> Alignment.TopStart
-                keyIndexInRow >= rowSize - 2 -> Alignment.TopEnd
-                else -> Alignment.TopCenter
-            }
-            Popup(
-                alignment = align,
-                offset = IntOffset(0, offsetY),
-                properties = PopupProperties(focusable = false, clippingEnabled = false)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .shadow(12.dp, RoundedCornerShape(14.dp))
-                        .liquidGlassCard(glass, RoundedCornerShape(14.dp), elevation = 10.dp)
-                        .padding(horizontal = 5.dp, vertical = 5.dp)
-                        .wrapContentWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    key.alternates.forEachIndexed { idx, alt ->
-                        val selected = idx == selectedAltIndex
-                        val pillColor by animateColorAsState(
-                            targetValue = if (selected) colors.popupHighlightBg else Color.Transparent,
-                            animationSpec = motion.keySpring(),
-                            label = "alt_pill"
-                        )
-                        Box(
-                            modifier = Modifier
-                                .width(if (alt.length > 2) 48.dp else 36.dp)
-                                .height(42.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(pillColor),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = alt,
-                                color = if (selected) colors.popupHighlightText else colors.popupText,
-                                fontFamily = fontFamily,
-                                fontSize = if (alt.length > 2) 13.sp else 20.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                            )
-                        }
-                    }
                 }
             }
         }

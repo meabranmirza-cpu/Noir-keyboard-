@@ -225,39 +225,51 @@ object EnglishLayouts {
                 label = leftSwitchLabel,
                 type = KeyType.MODE_SWITCH,
                 targetMode = leftSwitchTarget,
-                weight = 1.28f,
+                weight = 1.22f,
                 isDarkKey = true
             )
         )
         if (showGlobeKey) {
-            add(KeySpec(id = "globe", label = "", type = KeyType.GLOBE, weight = 1.0f, isDarkKey = true))
-        } else if (showEmojiKey) {
-            add(KeySpec(id = "emoji", label = "", type = KeyType.EMOJI, weight = 1.0f, isDarkKey = true))
+            add(KeySpec(id = "globe", label = "", type = KeyType.GLOBE, weight = 0.88f, isDarkKey = true))
         }
 
         when (fieldType) {
             InputFieldType.EMAIL -> {
-                add(KeySpec(id = "space", label = spaceLabel, output = " ", type = KeyType.SPACE, weight = 2.6f))
-                add(KeySpec(id = "at", label = "@", output = "@", weight = 0.85f))
-                add(KeySpec(id = "dot_email", label = ".", output = ".", weight = 0.85f, alternates = listOf(".com", ".org", ".net", ".edu")))
+                add(KeySpec(id = "space", label = spaceLabel, output = " ", type = KeyType.SPACE, weight = if (showEmojiKey) 2.25f else 2.65f))
+                if (showEmojiKey) {
+                    add(KeySpec(id = "emoji", label = "", type = KeyType.EMOJI, weight = 0.88f, isDarkKey = true))
+                }
+                add(KeySpec(id = "at", label = "@", output = "@", weight = 0.80f))
+                add(KeySpec(id = "dot_email", label = ".", output = ".", weight = 0.80f, alternates = listOf(".com", ".org", ".net", ".edu")))
             }
             InputFieldType.URL -> {
-                add(KeySpec(id = "dot_url", label = ".", output = ".", weight = 0.9f, alternates = listOf(".com", ".org", ".net", ".bd")))
-                add(KeySpec(id = "slash_url", label = "/", output = "/", weight = 0.8f))
+                add(KeySpec(id = "dot_url", label = ".", output = ".", weight = 0.86f, alternates = listOf(".com", ".org", ".net", ".bd")))
+                add(KeySpec(id = "slash_url", label = "/", output = "/", weight = 0.78f))
                 add(
                     KeySpec(
                         id = "dotcom",
                         label = ".com",
                         output = ".com",
                         type = KeyType.DOT_COM,
-                        weight = 1.45f,
+                        weight = 1.35f,
                         alternates = listOf(".org", ".net", ".edu", ".bd", ".io")
                     )
                 )
+                if (showEmojiKey) {
+                    add(KeySpec(id = "emoji", label = "", type = KeyType.EMOJI, weight = 0.88f, isDarkKey = true))
+                }
             }
             else -> {
-                val spaceWeight = if (showGlobeKey) 4.4f else 4.4f
+                val spaceWeight = when {
+                    showGlobeKey && showEmojiKey -> 3.95f
+                    showEmojiKey -> 4.55f
+                    showGlobeKey -> 4.45f
+                    else -> 5.2f
+                }
                 add(KeySpec(id = "space", label = spaceLabel, output = " ", type = KeyType.SPACE, weight = spaceWeight))
+                if (showEmojiKey) {
+                    add(KeySpec(id = "emoji", label = "", type = KeyType.EMOJI, weight = 0.92f, isDarkKey = true))
+                }
             }
         }
 
@@ -266,7 +278,7 @@ object EnglishLayouts {
                 id = "return",
                 label = returnAction.label,
                 type = KeyType.RETURN,
-                weight = 2.05f,
+                weight = 1.82f,
                 isDarkKey = !returnAction.isPrimaryBlue
             )
         )

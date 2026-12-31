@@ -70,6 +70,8 @@ class KeyboardPreferences(private val context: Context) {
         val VOICE_TYPING = booleanPreferencesKey("voice_typing")
         val SHOW_TOOLBAR = booleanPreferencesKey("show_toolbar")
         val RECENT_EMOJIS = stringPreferencesKey("recent_emojis")
+        val FAVORITE_EMOJIS = stringPreferencesKey("favorite_emojis")
+        val EMOJI_USAGE_COUNTS = stringPreferencesKey("emoji_usage_counts")
     }
 
     val settingsFlow: Flow<KeyboardSettings> = context.keyboardDataStore.data
@@ -110,6 +112,14 @@ class KeyboardPreferences(private val context: Context) {
                 ?.filter { it.isNotBlank() }
                 ?.takeIf { it.isNotEmpty() }
                 ?: KeyboardSettings().recentEmojis
+
+            val favoriteEmojis = prefs[Keys.FAVORITE_EMOJIS]
+                ?.split("\u001F")
+                ?.filter { it.isNotBlank() }
+                ?.distinct()
+                ?: emptyList()
+
+            val emojiUsageCounts = decodeEmojiCounts(prefs[Keys.EMOJI_USAGE_COUNTS].orEmpty())
 
             val themePreset = prefs[Keys.THEME_PRESET]
                 ?.let { runCatching { KeyboardThemePreset.valueOf(it) }.getOrNull() }
@@ -165,7 +175,9 @@ class KeyboardPreferences(private val context: Context) {
                 clipboardMaxItems = (prefs[Keys.CLIPBOARD_MAX_ITEMS] ?: 20).coerceIn(5, 50),
                 voiceTypingEnabled = prefs[Keys.VOICE_TYPING] ?: true,
                 showToolbar = prefs[Keys.SHOW_TOOLBAR] ?: true,
-                recentEmojis = recentEmojis
+                recentEmojis = recentEmojis,
+                favoriteEmojis = favoriteEmojis,
+                emojiUsageCounts = emojiUsageCounts
             )
         }
 
@@ -400,14 +412,39 @@ class KeyboardPreferences(private val context: Context) {
                 ?.split("\u001F")
                 ?.filter { it.isNotBlank() }
                 ?: KeyboardSettings().recentEmojis
-            val updated = (listOf(emoji) + current.filterNot { it == emoji }).take(24)
+            val updated = (listOf(emoji) + current.filterNot { it == emoji }).take(36)
             prefs[Keys.RECENT_EMOJIS] = updated.joinToString("\u001F")
+
+            val counts = decodeEmojiCounts(prefs[Keys.EMOJI_USAGE_COUNTS].orEmpty()).toMutableMap()
+            counts[emoji] = (counts[emoji] ?: 0) + 1
+            val trimmedCounts = counts.entries
+                .sortedByDescending { it.value }
+                .take(80)
+                .associate { it.key to it.value }
+            prefs[Keys.EMOJI_USAGE_COUNTS] = encodeEmojiCounts(trimmedCounts)
+        }
+    }
+
+    suspend fun toggleFavoriteEmoji(emoji: String) {
+        context.keyboardDataStore.edit { prefs ->
+            val current = prefs[Keys.FAVORITE_EMOJIS]
+                ?.split("\u001F")
+                ?.filter { it.isNotBlank() }
+                ?.toMutableList()
+                ?: mutableListOf()
+            if (emoji in current) {
+                current.remove(emoji)
+            } else {
+                current.add(0, emoji)
+            }
+            prefs[Keys.FAVORITE_EMOJIS] = current.take(48).joinToString("\u001F")
         }
     }
 
     suspend fun clearRecentEmojis() {
         context.keyboardDataStore.edit { prefs ->
             prefs[Keys.RECENT_EMOJIS] = ""
+            prefs[Keys.EMOJI_USAGE_COUNTS] = ""
         }
     }
 
@@ -466,6 +503,21 @@ class KeyboardPreferences(private val context: Context) {
                     )
                 }.getOrNull()
             }
+        }
+
+        private fun encodeEmojiCounts(map: Map<String, Int>): String =
+            map.entries.joinToString(REC_SEP) { "${it.key}$FIELD_SEP${it.value}" }
+
+        private fun decodeEmojiCounts(raw: String): Map<String, Int> {
+            if (raw.isBlank()) return emptyMap()
+            val out = LinkedHashMap<String, Int>()
+            raw.split(REC_SEP).forEach { entry ->
+                val parts = entry.split(FIELD_SEP)
+                if (parts.size == 2 && parts[0].isNotBlank()) {
+                    parts[1].toIntOrNull()?.takeIf { it > 0 }?.let { out[parts[0]] = it }
+                }
+            }
+            return out
         }
     }
 }

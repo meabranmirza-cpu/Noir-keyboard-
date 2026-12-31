@@ -61,6 +61,7 @@ fun CandidateBar(
     glass: GlassMaterialSpec,
     motion: KeyboardMotionSpec,
     suggestions: List<String>,
+    currentWord: String = "",
     inlineHint: String?,
     language: KeyboardLanguage,
     layoutMode: KeyboardLayoutMode,
@@ -231,9 +232,12 @@ fun CandidateBar(
                                         .background(colors.candidateDivider)
                                 )
                             }
-                            val isQuoted = index == 0 && list.size >= 2 && !suggestion.startsWith("“")
+                            val isQuoted = index == 0 &&
+                                currentWord.isNotEmpty() &&
+                                suggestion == currentWord &&
+                                !suggestion.startsWith("“")
                             val displayText = if (isQuoted) "“$suggestion”" else suggestion
-                            val isInlineMatch = inlineHint != null && suggestion == inlineHint && index == 1
+                            val isInlineMatch = inlineHint != null && suggestion == inlineHint && (index == 0 || index == 1)
                             Box(
                                 modifier = Modifier
                                     .weight(1f)

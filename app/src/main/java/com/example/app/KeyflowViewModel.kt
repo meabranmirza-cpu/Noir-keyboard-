@@ -195,6 +195,14 @@ class KeyflowViewModel(application: Application) : AndroidViewModel(application)
         repo.updateTabletLayoutMode(mode)
     }
 
+    fun recordEmojiUsage(emoji: String) = viewModelScope.launch {
+        repo.pushRecentEmoji(emoji)
+    }
+
+    fun toggleFavoriteEmoji(emoji: String) = viewModelScope.launch {
+        repo.toggleFavoriteEmoji(emoji)
+    }
+
     fun clearRecentEmojis() = viewModelScope.launch {
         repo.clearRecentEmojis()
     }
