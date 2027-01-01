@@ -18,10 +18,13 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -119,12 +122,13 @@ import com.example.ime.ThreeTypeEmojiSuggestions
 import com.example.ui.theme.InterFontFamily
 
 /**
- * Redesigned NOIR iOS 27 Liquid Glass Emoji Panel.
- * Layout hierarchy (reclaims the former top toolbar row for maximum emoji space):
- * 1. TOP: Full-width pill-shaped Liquid Glass "Search Emoji" bar with integrated Menu/Settings icon on the right
- * 2. QUICK STRIP: Autocomplete (while searching) OR 3-Type Intelligent Suggestions + Emoji Combos
- * 3. MAIN AREA: Expanded borderless scrollable grid (Unicode Emojis, Sequences, Kaomoji, Emoticons, Decorative Symbols)
- * 4. BOTTOM: Minimalist vector-icon category bar with ABC return pill & Backspace control
+ * Redesigned NOIR iOS 27 Liquid Glass Emoji Panel (Four-Row Grid + Single-Row Suggestion Bar).
+ * Strict vertical hierarchy optimized for maximum emoji visibility:
+ * 1. TOP: Full-width pill-shaped Liquid Glass "Search Emoji" bar with integrated Menu button
+ * 2. SINGLE ROW: One compact horizontally scrollable suggestion bar combining individual emojis + combos
+ * 3. HEADER: Compact category / collection title and available count
+ * 4. MAIN AREA: Dynamically sized borderless grid guaranteeing at least 4 complete visible rows
+ * 5. BOTTOM: Refined minimalist vector category bar with active indicator dot, ABC & Backspace
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -201,10 +205,8 @@ fun EmojiPanel(
 
     val safeScale = emojiSizeScale.coerceIn(0.85f, 1.25f)
     val safeSpacing = emojiSpacingDp.coerceIn(2f, 10f).dp
-    val baseCellDp = if (emojiDensityMode == EmojiDensityMode.COMPACT) 38.dp else 44.dp
-    val cellSize = (baseCellDp * safeScale).coerceIn(34.dp, 56.dp)
-    val glyphSize = ((if (emojiDensityMode == EmojiDensityMode.COMPACT) 23f else 26.5f) * safeScale)
-        .coerceIn(20f, 34f).sp
+    val baseColMinDp = if (emojiDensityMode == EmojiDensityMode.COMPACT) 36.dp else 41.dp
+    val adaptiveColWidth = (baseColMinDp * safeScale).coerceIn(33.dp, 54.dp)
 
     val displayedItems = remember(selectedCategory, activeCollection, searchQuery, recentEmojis, frequentEmojis, favoriteEmojis) {
         when {
@@ -220,35 +222,63 @@ fun EmojiPanel(
         }
     }
 
+    // Build unified single-row individual emoji suggestions (context-aware 3-type interleaved with recent/frequent fallback)
+    val singleRowIndividuals = remember(threeTypeSuggestions, threeTypeBarEnabled, frequentEmojis, recentEmojis) {
+        val primary = if (threeTypeBarEnabled && !threeTypeSuggestions.isEmpty) {
+            buildList {
+                // Take balanced pairs from Text, Feeling, and Aesthetic for immediate variety on screen
+                for (i in 0..2) {
+                    threeTypeSuggestions.textMatch.getOrNull(i)?.let(::add)
+                    threeTypeSuggestions.feelingMatch.getOrNull(i)?.let(::add)
+                    threeTypeSuggestions.aestheticMatch.getOrNull(i)?.let(::add)
+                }
+            }
+        } else emptyList()
+        val combined = (primary + frequentEmojis + recentEmojis)
+            .filter { it.isNotBlank() }
+            .distinct()
+        val front = combined.take(6)
+        val overflow = combined.drop(6).take(6)
+        front to overflow
+    }
+    val primaryRowEmojis = singleRowIndividuals.first
+    val overflowRowEmojis = singleRowIndividuals.second
+    val threeTypeGlyphSet = remember(threeTypeSuggestions) {
+        threeTypeSuggestions.allDisplayed().toSet()
+    }
+
     val autocompleteChips = remember(searchQuery, recentSearches, isSearchFocused) {
         if (searchQuery.isNotBlank() || isSearchFocused) {
             EmojiCatalog.autocompleteQueries(searchQuery, recentSearches, limit = 8)
         } else emptyList()
     }
 
-    val searchPillBrush = remember(colors.isDark, colors.panelSurface) {
+    val glassSurfaceBrush = remember(colors.isDark, colors.panelSurface) {
         if (colors.isDark) {
             Brush.verticalGradient(
                 listOf(
-                    colors.panelSurface.copy(alpha = 0.99f),
-                    Color(0xFF23252A).copy(alpha = 0.98f)
+                    colors.panelSurface.copy(alpha = 0.94f),
+                    Color(0xFF1E2025).copy(alpha = 0.90f)
                 )
             )
         } else {
             Brush.verticalGradient(
                 listOf(
-                    Color.White.copy(alpha = 0.99f),
-                    Color(0xFFF3F4F8).copy(alpha = 0.98f)
+                    Color.White.copy(alpha = 0.92f),
+                    Color(0xFFF2F4F8).copy(alpha = 0.88f)
                 )
             )
         }
     }
-    val searchBorderColor = if (isSearchFocused) {
-        colors.accent.copy(alpha = 0.72f)
-    } else if (colors.isDark) {
+    val glassBorderHighlight = if (colors.isDark) {
         Color.White.copy(alpha = 0.14f)
     } else {
-        Color.White.copy(alpha = 0.85f)
+        Color.White.copy(alpha = 0.88f)
+    }
+    val searchBorderColor = if (isSearchFocused) {
+        colors.accent.copy(alpha = 0.72f)
+    } else {
+        glassBorderHighlight
     }
 
     val menuInteraction = remember { MutableInteractionSource() }
@@ -259,18 +289,18 @@ fun EmojiPanel(
         label = "emoji_menu_btn_scale"
     )
 
-    // Total height matches CandidateBar + Alpha grid + Bottom utility strip for zero layout jump
-    val effectivePanelHeight = panelHeight.coerceAtLeast(288.dp)
+    // Total height keeps parity with Alpha layout and leaves room for >= 4 full rows in portrait
+    val effectivePanelHeight = panelHeight.coerceAtLeast(296.dp)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .height(effectivePanelHeight)
             .background(colors.background)
-            .padding(top = 8.dp)
+            .padding(top = 4.dp)
             .testTag("emoji_panel")
     ) {
-        // === 1. TOP: Full-Width Liquid Glass "Search Emoji" Pill with Integrated Menu Button ===
+        // === 1. TOP: Refined Liquid Glass "Search Emoji" Pill with Integrated Menu Button ===
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -280,20 +310,20 @@ fun EmojiPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .shadow(
-                        elevation = if (colors.isDark) 2.dp else 4.dp,
-                        shape = RoundedCornerShape(23.dp),
-                        ambientColor = Color.Black.copy(alpha = 0.10f),
-                        spotColor = Color.Black.copy(alpha = 0.12f)
+                        elevation = if (colors.isDark) 2.dp else 3.dp,
+                        shape = RoundedCornerShape(20.dp),
+                        ambientColor = Color.Black.copy(alpha = 0.08f),
+                        spotColor = Color.Black.copy(alpha = 0.10f)
                     )
-                    .clip(RoundedCornerShape(23.dp))
-                    .background(searchPillBrush)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(glassSurfaceBrush)
                     .border(
-                        width = if (isSearchFocused) 1.2.dp else 0.8.dp,
+                        width = if (isSearchFocused) 1.2.dp else 0.75.dp,
                         color = searchBorderColor,
-                        shape = RoundedCornerShape(23.dp)
+                        shape = RoundedCornerShape(20.dp)
                     )
-                    .height(44.dp)
-                    .padding(start = 14.dp, end = 4.dp),
+                    .height(40.dp)
+                    .padding(start = 13.dp, end = 4.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 Row(
@@ -418,7 +448,7 @@ fun EmojiPanel(
             if (showMenuPopup) {
                 Popup(
                     alignment = Alignment.TopEnd,
-                    offset = IntOffset(0, 128),
+                    offset = IntOffset(0, 114),
                     onDismissRequest = { showMenuPopup = false },
                     properties = PopupProperties(focusable = true)
                 ) {
@@ -568,177 +598,324 @@ fun EmojiPanel(
             }
         }
 
-        // === 2. QUICK STRIP: Autocomplete OR 3-Type Suggestions + Combos ===
-        if (autocompleteChips.isNotEmpty()) {
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp)
-                    .testTag("emoji_autocomplete_strip"),
-                contentPadding = PaddingValues(horizontal = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                items(autocompleteChips, key = { "ac_$it" }) { term ->
+        // === 2. SINGLE-ROW SUGGESTION BAR: Fixed 36.dp height eliminates layout jumps ===
+        val showAutocomplete = autocompleteChips.isNotEmpty()
+        val hasSingleRowSuggestions = primaryRowEmojis.isNotEmpty() || suggestedCombos.isNotEmpty()
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 10.dp, top = 4.dp)
+                .height(36.dp)
+                .shadow(
+                    elevation = if (colors.isDark) 1.dp else 2.dp,
+                    shape = RoundedCornerShape(18.dp),
+                    ambientColor = Color.Black.copy(alpha = 0.05f),
+                    spotColor = Color.Black.copy(alpha = 0.07f)
+                )
+                .clip(RoundedCornerShape(18.dp))
+                .background(
+                    if (colors.isDark) Color.White.copy(alpha = 0.055f)
+                    else Color.White.copy(alpha = 0.72f)
+                )
+                .border(
+                    width = 0.65.dp,
+                    color = if (colors.isDark) Color.White.copy(alpha = 0.13f)
+                    else Color.White.copy(alpha = 0.86f),
+                    shape = RoundedCornerShape(18.dp)
+                ),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            AnimatedContent(
+                targetState = showAutocomplete,
+                transitionSpec = {
+                    fadeIn(motion.layoutTween()) togetherWith fadeOut(motion.layoutTween())
+                },
+                label = "emoji_single_suggestion_row",
+                modifier = Modifier.fillMaxSize()
+            ) { isAutocomplete ->
+                if (isAutocomplete) {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("emoji_autocomplete_strip"),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        items(autocompleteChips, key = { "ac_$it" }) { term ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(colors.chipBg.copy(alpha = 0.78f))
+                                    .clickable {
+                                        searchQuery = term
+                                        onSearchCommitted(term)
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = term,
+                                    color = colors.keyText,
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        if (searchQuery.isBlank() && recentSearches.isNotEmpty()) {
+                            item(key = "ac_clear_recent") {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(colors.secondaryText.copy(alpha = 0.12f))
+                                        .clickable(onClick = onClearSearches)
+                                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Clear",
+                                        color = colors.secondaryText,
+                                        fontFamily = InterFontFamily,
+                                        fontSize = 11.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else if (hasSingleRowSuggestions) {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("emoji_unified_suggestion_row"),
+                        contentPadding = PaddingValues(horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (primaryRowEmojis.isNotEmpty()) {
+                            item(key = "single_row_individuals") {
+                                Row(
+                                    modifier = Modifier.testTag("emoji_three_type_strip"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    primaryRowEmojis.forEachIndexed { idx, glyph ->
+                                        Box(
+                                            modifier = Modifier
+                                                .width(32.dp)
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .clickable {
+                                                    safeInsertEmoji(
+                                                        glyph = glyph,
+                                                        fromThreeType = glyph in threeTypeGlyphSet
+                                                    )
+                                                }
+                                                .semantics {
+                                                    role = Role.Button
+                                                    contentDescription = "Suggested emoji $glyph"
+                                                }
+                                                .testTag("emoji_quick_$idx"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(text = glyph, fontSize = 18.5.sp, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (primaryRowEmojis.isNotEmpty() && suggestedCombos.isNotEmpty()) {
+                            item(key = "single_row_divider_combos") {
+                                Box(
+                                    modifier = Modifier
+                                        .width(0.8.dp)
+                                        .height(18.dp)
+                                        .background(colors.candidateDivider.copy(alpha = 0.85f))
+                                )
+                            }
+                        }
+
+                        if (suggestedCombos.isNotEmpty()) {
+                            item(key = "single_row_combos") {
+                                Row(
+                                    modifier = Modifier.testTag("emoji_combos_strip"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    suggestedCombos.take(10).forEach { combo ->
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(
+                                                    if (colors.isDark) Color.White.copy(alpha = 0.08f)
+                                                    else colors.chipBg.copy(alpha = 0.65f)
+                                                )
+                                                .border(
+                                                    width = 0.5.dp,
+                                                    color = if (colors.isDark) Color.White.copy(alpha = 0.10f)
+                                                    else Color.White.copy(alpha = 0.72f),
+                                                    shape = RoundedCornerShape(12.dp)
+                                                )
+                                                .clickable { safeInsertCombo(combo) }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                                .semantics {
+                                                    role = Role.Button
+                                                    contentDescription = "Emoji combo $combo"
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(text = combo, fontSize = 14.5.sp, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (overflowRowEmojis.isNotEmpty()) {
+                            item(key = "single_row_divider_more") {
+                                Box(
+                                    modifier = Modifier
+                                        .width(0.8.dp)
+                                        .height(18.dp)
+                                        .background(colors.candidateDivider.copy(alpha = 0.85f))
+                                )
+                            }
+                            items(overflowRowEmojis, key = { "overflow_$it" }) { glyph ->
+                                Box(
+                                    modifier = Modifier
+                                        .width(32.dp)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .clickable {
+                                            safeInsertEmoji(
+                                                glyph = glyph,
+                                                fromThreeType = glyph in threeTypeGlyphSet
+                                            )
+                                        }
+                                        .semantics {
+                                            role = Role.Button
+                                            contentDescription = "More suggested emoji $glyph"
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(text = glyph, fontSize = 18.sp, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                } else {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(colors.chipBg.copy(alpha = 0.72f))
-                            .clickable {
-                                searchQuery = term
-                                onSearchCommitted(term)
-                            }
-                            .padding(horizontal = 11.dp, vertical = 5.dp),
-                        contentAlignment = Alignment.Center
+                            .fillMaxSize()
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.CenterStart
                     ) {
                         Text(
-                            text = term,
-                            color = colors.keyText,
+                            text = "Tap emojis to personalize suggestions",
+                            color = colors.secondaryText.copy(alpha = 0.75f),
                             fontFamily = InterFontFamily,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                    }
-                }
-                if (searchQuery.isBlank() && recentSearches.isNotEmpty()) {
-                    item(key = "ac_clear_recent") {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(colors.secondaryText.copy(alpha = 0.10f))
-                                .clickable(onClick = onClearSearches)
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Clear",
-                                color = colors.secondaryText,
-                                fontFamily = InterFontFamily,
-                                fontSize = 11.5.sp
-                            )
-                        }
-                    }
-                }
-            }
-        } else if (searchQuery.isBlank() && activeCollection == EmojiCollection.ALL) {
-            if (threeTypeBarEnabled && !threeTypeSuggestions.isEmpty) {
-                ThreeTypeEmojiStrip(
-                    suggestions = threeTypeSuggestions,
-                    colors = colors,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 10.dp, end = 10.dp, top = 6.dp)
-                        .testTag("emoji_three_type_strip"),
-                    onEmojiClick = { glyph -> safeInsertEmoji(glyph, fromThreeType = true) }
-                )
-            }
-            if (suggestedCombos.isNotEmpty() &&
-                (selectedCategory == EmojiCategory.SMILEYS || selectedCategory == EmojiCategory.RECENT || selectedCategory == EmojiCategory.FREQUENT)
-            ) {
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 5.dp)
-                        .testTag("emoji_combos_strip"),
-                    contentPadding = PaddingValues(horizontal = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    items(suggestedCombos.take(10), key = { "combo_$it" }) { combo ->
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(colors.chipBg.copy(alpha = 0.56f))
-                                .clickable { safeInsertCombo(combo) }
-                                .padding(horizontal = 9.dp, vertical = 3.dp)
-                                .semantics {
-                                    role = Role.Button
-                                    contentDescription = "Emoji combo $combo"
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(text = combo, fontSize = 15.5.sp, maxLines = 1)
-                        }
                     }
                 }
             }
         }
 
-        // Subtle category / active collection header row
-        if (searchQuery.isBlank()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val heading = if (activeCollection != EmojiCollection.ALL) {
-                    activeCollection.label.uppercase()
-                } else {
-                    selectedCategory.title.uppercase()
-                }
+        // === 3. COMPACT CATEGORY TITLE & COUNT ROW (fixed 21.dp budget for zero layout jump) ===
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(21.dp)
+                .padding(horizontal = 14.dp)
+                .padding(top = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val heading = when {
+                searchQuery.isNotBlank() -> "SEARCH RESULTS"
+                activeCollection != EmojiCollection.ALL -> activeCollection.label.uppercase()
+                else -> selectedCategory.title.uppercase()
+            }
+            Text(
+                text = heading,
+                color = colors.secondaryText.copy(alpha = 0.90f),
+                fontFamily = InterFontFamily,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.45.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (searchQuery.isBlank() && activeCollection != EmojiCollection.ALL) {
                 Text(
-                    text = heading,
-                    color = colors.secondaryText,
+                    text = "Show All",
+                    color = colors.accent,
                     fontFamily = InterFontFamily,
-                    fontSize = 10.5.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.4.sp
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(7.dp))
+                        .clickable { activeCollection = EmojiCollection.ALL }
+                        .padding(horizontal = 6.dp, vertical = 1.dp)
                 )
-                if (activeCollection != EmojiCollection.ALL) {
-                    Text(
-                        text = "Show All",
-                        color = colors.accent,
-                        fontFamily = InterFontFamily,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { activeCollection = EmojiCollection.ALL }
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                } else if ((selectedCategory == EmojiCategory.RECENT || selectedCategory == EmojiCategory.FREQUENT) &&
-                    displayedItems.isNotEmpty()
+            } else if (searchQuery.isBlank() &&
+                (selectedCategory == EmojiCategory.RECENT || selectedCategory == EmojiCategory.FREQUENT) &&
+                displayedItems.isNotEmpty()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(7.dp))
+                        .clickable(onClick = onClearRecentEmojis)
+                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onClearRecentEmojis)
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "Clear emoji history",
-                            tint = colors.secondaryText.copy(alpha = 0.8f),
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = "Clear",
-                            color = colors.secondaryText.copy(alpha = 0.85f),
-                            fontFamily = InterFontFamily,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                } else if (displayedItems.isNotEmpty()) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = "Clear emoji history",
+                        tint = colors.secondaryText.copy(alpha = 0.8f),
+                        modifier = Modifier.size(12.dp)
+                    )
                     Text(
-                        text = "${displayedItems.size}",
-                        color = colors.secondaryText.copy(alpha = 0.65f),
+                        text = "Clear",
+                        color = colors.secondaryText.copy(alpha = 0.85f),
                         fontFamily = InterFontFamily,
-                        fontSize = 10.sp
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium
                     )
                 }
+            } else if (displayedItems.isNotEmpty()) {
+                Text(
+                    text = "${displayedItems.size}",
+                    color = colors.secondaryText.copy(alpha = 0.68f),
+                    fontFamily = InterFontFamily,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
-        } else {
-            Spacer(modifier = Modifier.height(4.dp))
         }
 
-        // === 3. MAIN AREA: Spacious Expanded Borderless Grid ===
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        // === 4. MAIN AREA: Dynamically Sized Borderless Grid (>= 4 Complete Visible Rows) ===
+        BoxWithConstraints(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            val gridVertGap = (safeSpacing * 0.75f).coerceIn(2.dp, 4.dp)
+            val gridHorizGap = (safeSpacing * 0.85f).coerceIn(2.dp, 6.dp)
+            val gridVertPad = 1.dp
+            // Fit at least 4 complete rows inside available vertical space without partial clipping
+            val fourRowHeight = (maxHeight - (gridVertPad * 2) - (gridVertGap * 3)) / 4f
+            val maxPreferredCell = (if (emojiDensityMode == EmojiDensityMode.COMPACT) 42.dp else 48.dp) * safeScale
+            val cellHeight = fourRowHeight.coerceIn(33.dp, maxPreferredCell.coerceAtLeast(36.dp))
+            val glyphSize = ((cellHeight.value * 0.62f) * safeScale.coerceIn(0.90f, 1.15f))
+                .coerceIn(20.5f, 30f).sp
+
             AnimatedContent(
                 targetState = Triple(
                     if (activeCollection != EmojiCollection.ALL) activeCollection.id else selectedCategory.id,
@@ -750,7 +927,7 @@ fun EmojiPanel(
                         fadeIn(motion.layoutTween()) togetherWith fadeOut(motion.layoutTween())
                     } else {
                         (fadeIn(motion.layoutTween()) +
-                            scaleIn(motion.layoutTween(), initialScale = if (motion.isBoost) 0.975f else 0.99f))
+                            scaleIn(motion.layoutTween(), initialScale = if (motion.isBoost) 0.98f else 0.992f))
                             .togetherWith(fadeOut(motion.layoutTween()))
                     }
                 },
@@ -759,8 +936,8 @@ fun EmojiPanel(
                 if (itemsList.isEmpty()) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 34.dp, start = 24.dp, end = 24.dp),
+                            .fillMaxSize()
+                            .padding(horizontal = 24.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         val emptyText = when {
@@ -778,15 +955,18 @@ fun EmojiPanel(
                     }
                 } else {
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = cellSize),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(safeSpacing),
-                        verticalArrangement = Arrangement.spacedBy(safeSpacing),
-                        modifier = Modifier.fillMaxWidth()
+                        columns = GridCells.Adaptive(minSize = adaptiveColWidth),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = gridVertPad),
+                        horizontalArrangement = Arrangement.spacedBy(gridHorizGap),
+                        verticalArrangement = Arrangement.spacedBy(gridVertGap),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("emoji_grid")
                     ) {
                         items(
                             items = itemsList,
                             key = { "${sectionId}_${if (isSearching) "s" else "b"}_${it.entryType.name}_${it.emoji}" },
+                            contentType = { if (EmojiExpandedLibrary.isWideEntry(it)) "wide" else "glyph" },
                             span = { item ->
                                 if (EmojiExpandedLibrary.isWideEntry(item)) GridItemSpan(2) else GridItemSpan(1)
                             }
@@ -795,19 +975,16 @@ fun EmojiPanel(
                             val displayGlyph = remember(item, preferredSkinToneSuffix) {
                                 EmojiCatalog.applyPreferredSkinTone(item, preferredSkinToneSuffix)
                             }
-                            val interactionSource = remember { MutableInteractionSource() }
                             val infoLabel = remember(item) { item.keywords.substringBefore(' ').ifBlank { item.emoji } }
                             Box(
                                 modifier = Modifier
-                                    .height(cellSize)
+                                    .height(cellHeight)
                                     .clip(RoundedCornerShape(10.dp))
                                     .then(
                                         if (isWide) Modifier.background(colors.chipBg.copy(alpha = 0.42f))
                                         else Modifier
                                     )
                                     .combinedClickable(
-                                        interactionSource = interactionSource,
-                                        indication = null,
                                         onClick = { safeInsertEmoji(displayGlyph) },
                                         onLongClick = { longPressedItem = item }
                                     )
@@ -820,7 +997,7 @@ fun EmojiPanel(
                             ) {
                                 Text(
                                     text = displayGlyph,
-                                    fontSize = if (isWide && item.emoji.length >= 6) 13.sp else if (isWide) 16.sp else glyphSize,
+                                    fontSize = if (isWide && item.emoji.length >= 6) 12.5.sp else if (isWide) 15.5.sp else glyphSize,
                                     color = colors.keyText,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -999,22 +1176,28 @@ fun EmojiPanel(
             }
         }
 
-        // === 4. BOTTOM: Minimalist Vector Category Bar (ABC | Categories | Backspace) ===
+        // === 5. BOTTOM: Minimalist Liquid Glass Category Bar (ABC | Categories | Backspace) ===
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(0.6.dp)
+                .background(colors.candidateDivider.copy(alpha = 0.55f))
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(46.dp)
-                .background(colors.candidateBarBg)
+                .height(40.dp)
+                .background(colors.candidateBarBg.copy(alpha = 0.94f))
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(9.dp))
                     .background(colors.specialKeyBg)
                     .clickable(onClick = onCloseToAlpha)
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                    .padding(horizontal = 11.dp, vertical = 5.dp)
                     .semantics {
                         role = Role.Button
                         contentDescription = "Return to keyboard"
@@ -1026,7 +1209,7 @@ fun EmojiPanel(
                     text = "ABC",
                     color = colors.specialKeyText,
                     fontFamily = InterFontFamily,
-                    fontSize = 13.sp,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -1041,7 +1224,7 @@ fun EmojiPanel(
                 items(EmojiCategory.entries, key = { it.id }) { cat ->
                     val active = cat == selectedCategory && searchQuery.isBlank() && activeCollection == EmojiCollection.ALL
                     val pillBg by animateColorAsState(
-                        targetValue = if (active) colors.chipBg else Color.Transparent,
+                        targetValue = if (active) colors.accent.copy(alpha = 0.14f) else Color.Transparent,
                         animationSpec = motion.keySpring(),
                         label = "emoji_cat_bg"
                     )
@@ -1051,14 +1234,14 @@ fun EmojiPanel(
                         label = "emoji_cat_tint"
                     )
                     val catScale by animateFloatAsState(
-                        targetValue = if (active && motion.isActive) (if (motion.isBoost) 1.12f else 1.05f) else 1f,
+                        targetValue = if (active && motion.isActive) (if (motion.isBoost) 1.08f else 1.04f) else 1f,
                         animationSpec = motion.panelSpring(),
                         label = "emoji_cat_scale"
                     )
                     Box(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .size(34.dp)
+                            .size(32.dp)
                             .graphicsLayer {
                                 scaleX = catScale
                                 scaleY = catScale
@@ -1078,12 +1261,27 @@ fun EmojiPanel(
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = categoryIcon(cat, active),
-                            contentDescription = null,
-                            tint = iconTint,
-                            modifier = Modifier.size(19.dp)
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = categoryIcon(cat, active),
+                                contentDescription = null,
+                                tint = iconTint,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            if (active) {
+                                Spacer(modifier = Modifier.height(1.5.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .width(8.dp)
+                                        .height(2.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.accent)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1093,8 +1291,8 @@ fun EmojiPanel(
             Box(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(9.dp))
                     .clickable(onClick = onBackspace)
                     .semantics {
                         role = Role.Button
@@ -1103,7 +1301,7 @@ fun EmojiPanel(
                     .testTag("emoji_backspace_button"),
                 contentAlignment = Alignment.Center
             ) {
-                BackspaceKeyIcon(color = colors.specialKeyText, filled = false, size = 20.dp)
+                BackspaceKeyIcon(color = colors.specialKeyText, filled = false, size = 19.dp)
             }
         }
     }

@@ -7,12 +7,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import com.example.data.KeyboardLanguage
 import com.example.data.KeyboardLayoutMode
 import com.example.data.KeyboardSettings
@@ -470,5 +473,60 @@ class KeyflowPreviewUiTest {
         composeRule.onNodeWithTag("candidate_tier_text_0").assertDoesNotExist()
         composeRule.onNodeWithTag("suggestion_slot_0").assertExists()
     }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w393dp-h851dp-xxhdpi")
+    fun emojiPageDisplaysSingleSuggestionRowAndFourCompleteGridRows() {
+        val controller = PreviewEditorController()
+        setPreviewContent(controller)
+
+        composeRule.onNodeWithTag("key_emoji").performTouchInput { click() }
+        composeRule.waitForIdle()
+
+        // 1. Suggestion area must remain strictly ONE compact horizontal row
+        val rowBounds = composeRule.onNodeWithTag("emoji_unified_suggestion_row").getUnclippedBoundsInRoot()
+        val rowHeight = rowBounds.bottom - rowBounds.top
+        assertTrue("Expected single-row suggestion bar <= 40dp, got $rowHeight", rowHeight <= 40.dp)
+
+        // Both individual emojis and combinations live on the exact same vertical centerline
+        val indivBounds = composeRule.onNodeWithTag("emoji_three_type_strip").getUnclippedBoundsInRoot()
+        val combosBounds = composeRule.onNodeWithTag("emoji_combos_strip").getUnclippedBoundsInRoot()
+        val indivCenterY = (indivBounds.top + indivBounds.bottom) / 2f
+        val combosCenterY = (combosBounds.top + combosBounds.bottom) / 2f
+        assertTrue(
+            "Expected individuals and combos on the same single row (indivY=$indivCenterY, combosY=$combosCenterY)",
+            abs(indivCenterY.value - combosCenterY.value) <= 4f
+        )
+
+        // 2. Main emoji grid must fit at least 4 COMPLETE visible rows simultaneously
+        val gridBounds = composeRule.onNodeWithTag("emoji_grid").getUnclippedBoundsInRoot()
+        val gridNode = composeRule.onNodeWithTag("emoji_grid").fetchSemanticsNode()
+        val childRowBottoms = gridNode.children
+            .map { it.boundsInRoot }
+            .filter { it.bottom <= gridBounds.bottom.value * 4f + 1000f } // keep all laid-out children
+        val distinctRowTops = childRowBottoms
+            .map { kotlin.math.round(it.top / 12f).toInt() }
+            .distinct()
+            .sorted()
+        val completeVisibleRows = childRowBottoms
+            .filter { it.height > 0f && it.bottom <= gridNode.boundsInRoot.bottom + 2f }
+            .map { kotlin.math.round(it.top / 12f).toInt() }
+            .distinct()
+            .size
+        assertTrue(
+            "Expected at least 4 complete visible emoji rows, got $completeVisibleRows (laidOutRows=${distinctRowTops.size}, gridH=${gridBounds.bottom - gridBounds.top})",
+            completeVisibleRows >= 4
+        )
+
+        // 3. Switching categories must NOT jump/shift the grid vertically
+        composeRule.onNodeWithTag("emoji_cat_people").performClick()
+        composeRule.waitForIdle()
+        val gridBoundsAfter = composeRule.onNodeWithTag("emoji_grid").getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected zero vertical layout jump on category switch (${gridBounds.top} vs ${gridBoundsAfter.top})",
+            abs(gridBounds.top.value - gridBoundsAfter.top.value) <= 1f
+        )
+    }
 }
+
 
