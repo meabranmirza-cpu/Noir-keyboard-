@@ -88,6 +88,8 @@ fun KeyboardSurface(
     onAlternateSelected: (String) -> Unit,
     onSwipeTrailCompleted: (List<NormalizedPoint>) -> Unit = {},
     onSuggestionSelected: (String) -> Unit,
+    onPasteSuggestionClick: (ClipboardItemEntity) -> Unit = {},
+    onDismissPasteSuggestion: () -> Unit = {},
     onRemoveDuplicateWord: () -> Unit = {},
     onUndoCorrection: () -> Unit,
     onEmojiSelected: (String) -> Unit,
@@ -104,6 +106,7 @@ fun KeyboardSurface(
     onClipboardDelete: (ClipboardItemEntity) -> Unit,
     onClipboardDeleteBatch: (List<Int>) -> Unit = {},
     onClipboardClear: () -> Unit,
+    onClearExpiredClipboard: () -> Unit = {},
     onClipboardCopyAgain: (String) -> Unit = {},
     onImportSystemClipboard: () -> Boolean = { false },
     onVoiceClick: () -> Unit,
@@ -250,15 +253,18 @@ fun KeyboardSurface(
             }
 
             if (state.layoutMode != KeyboardLayoutMode.NUMBER_PAD) {
+                val allowSug = state.settings.predictiveTextEnabled && state.editorContext.allowSuggestions
                 CandidateBar(
                     colors = colors,
                     glass = glass,
                     motion = motion,
-                    suggestions = if (state.settings.predictiveTextEnabled && state.editorContext.allowSuggestions) {
-                        state.suggestions
-                    } else {
-                        emptyList()
-                    },
+                    suggestions = if (allowSug) state.suggestions else emptyList(),
+                    leftSuggestion = if (allowSug) state.leftSuggestion else "",
+                    middleSuggestion = if (allowSug) state.middleSuggestion else "",
+                    emojiSuggestions = if (allowSug && state.settings.emojiSuggestionsEnabled) state.emojiSuggestions else emptyList(),
+                    pasteSuggestion = if (state.settings.clipboardHistoryEnabled && !state.editorContext.isPasswordOrSensitive) {
+                        state.pasteSuggestion
+                    } else null,
                     currentWord = state.currentWord,
                     duplicateWord = state.duplicateWord,
                     inlineHint = state.inlineHint,
@@ -273,6 +279,8 @@ fun KeyboardSurface(
                     isPasswordField = state.editorContext.isPasswordOrSensitive,
                     isCursorDragActive = state.isCursorDragActive,
                     onSuggestionClick = onSuggestionSelected,
+                    onPasteSuggestionClick = onPasteSuggestionClick,
+                    onDismissPasteSuggestion = onDismissPasteSuggestion,
                     onRemoveDuplicateClick = onRemoveDuplicateWord,
                     onUndoClick = onUndoCorrection,
                     onEmojiClick = onToggleEmoji,
@@ -354,6 +362,7 @@ fun KeyboardSurface(
                                 onDelete = onClipboardDelete,
                                 onDeleteBatch = onClipboardDeleteBatch,
                                 onClearUnpinned = onClipboardClear,
+                                onClearExpired = onClearExpiredClipboard,
                                 onCopyAgain = onClipboardCopyAgain,
                                 onImportSystemClipboard = onImportSystemClipboard,
                                 onCloseToAlpha = onCloseOverlay

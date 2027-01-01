@@ -625,7 +625,7 @@ class KeyflowEngineUnitTest {
             writingContext = com.example.data.WritingContextKey.CHAT,
             personalPatterns = patterns
         )
-        assertEquals("ekhon", chatPred.suggestions.firstOrNull())
+        assertEquals("ekhon", chatPred.middleSuggestion)
         assertTrue("Rejected pattern should not appear", !chatPred.suggestions.contains("rejectedword"))
     }
 
@@ -874,5 +874,117 @@ class KeyflowEngineUnitTest {
             )
             assertTrue("Expected COPY blocked in $sensitive", !wroteClip)
         }
+    }
+
+    @Test
+    fun clipboardRetentionDefaultsToThreeHoursAndProtectsPinnedItems() {
+        val retention = com.example.data.ClipboardRetention
+        assertEquals(3, retention.DEFAULT_HOURS)
+        assertEquals(listOf(1, 2, 3, 6, 12, 24), retention.allowedHours)
+        assertEquals(3, retention.normalizeHours(99))
+        assertEquals(6, retention.normalizeHours(6))
+
+        val now = 1_700_000_000_000L
+        val expires3h = retention.expiresAtFor(capturedAtMs = now, retentionHours = 3)
+        assertEquals(now + 3L * 3600L * 1000L, expires3h)
+
+        val pinned = com.example.data.ClipboardItemEntity(content = "pin", createdAt = now, isPinned = true, expiresAtMillis = 0L)
+        val fresh = com.example.data.ClipboardItemEntity(content = "fresh", createdAt = now, isPinned = false, expiresAtMillis = expires3h)
+        val soon = com.example.data.ClipboardItemEntity(content = "soon", createdAt = now, isPinned = false, expiresAtMillis = now + 20L * 60_000L)
+        val subMin = com.example.data.ClipboardItemEntity(content = "submin", createdAt = now, isPinned = false, expiresAtMillis = now + 30_000L)
+        val past = com.example.data.ClipboardItemEntity(content = "past", createdAt = now, isPinned = false, expiresAtMillis = now - 1000L)
+
+        assertTrue(!retention.isExpired(pinned, now + 999_999_999L))
+        assertTrue(!retention.isExpired(fresh, now))
+        assertTrue(retention.isExpired(fresh, expires3h + 1L))
+
+        assertTrue(!retention.isExpiringSoon(fresh, now))
+        assertTrue(retention.isExpiringSoon(soon, now))
+        assertTrue(!retention.isExpiringSoon(pinned, now))
+
+        assertEquals("Permanent", retention.formatRemaining(pinned, now))
+        assertEquals("2h 59m left", retention.formatRemaining(fresh, now + 60_000L))
+        assertEquals("20m left", retention.formatRemaining(soon, now))
+        assertEquals("1m left", retention.formatRemaining(subMin, now))
+        assertEquals("Expired", retention.formatRemaining(past, now))
+    }
+
+    @Test
+    fun emojiSenseHandlesNegationEmotionAndBanglaBanglishStrictlyAsEmojis() {
+        val happy = com.example.ime.EmojiSenseEngine.suggest("I am happy today", "", isBanglaContext = false)
+        val notHappy = com.example.ime.EmojiSenseEngine.suggest("I am not happy today", "", isBanglaContext = false)
+        assertTrue("Expected happy emojis, got $happy", happy.isNotEmpty())
+        assertTrue("Expected sad/negated emojis, got $notHappy", notHappy.isNotEmpty())
+        assertTrue("Negated sentence must differ from positive: pos=$happy neg=$notHappy", happy.first() != notHappy.first())
+
+        val miss = com.example.ime.EmojiSenseEngine.suggest("I miss you", "", isBanglaContext = false)
+        assertTrue("Expected heart/miss emoji, got $miss", miss.any { it in listOf("🥺", "💔", "❤️", "😢") })
+
+        val dontLike = com.example.ime.EmojiSenseEngine.suggest("I don't like this", "", isBanglaContext = false)
+        assertTrue("Expected negative reaction emoji, got $dontLike", dontLike.any { it in listOf("👎", "😕", "😒", "🙅") })
+
+        val bnHappy = com.example.ime.EmojiSenseEngine.suggest("আমি অনেক খুশি", "", isBanglaContext = true)
+        val bnSad = com.example.ime.EmojiSenseEngine.suggest("আমার ভালো লাগছে না", "", isBanglaContext = true)
+        assertTrue("Expected Bangla happy emoji, got $bnHappy", bnHappy.isNotEmpty())
+        assertTrue("Expected Bangla negated sad emoji, got $bnSad", bnSad.isNotEmpty())
+        assertTrue("Bangla negation must differ: pos=$bnHappy neg=$bnSad", bnHappy.first() != bnSad.first())
+
+        val banglishSad = com.example.ime.EmojiSenseEngine.suggest("ajke mon kharap", "", isBanglaContext = false)
+        assertTrue("Expected Banglish sad emoji, got $banglishSad", banglishSad.isNotEmpty())
+
+        // Every returned candidate must be strictly emoji-only (no letters/digits)
+        (happy + notHappy + miss + dontLike + bnHappy + bnSad + banglishSad).forEach { candidate ->
+            assertTrue("EmojiSense must return emoji only, got '$candidate'", candidate.none { it.isLetterOrDigit() })
+        }
+    }
+
+    @Test
+    fun smartSenseAndStrictThreeSlotPredictionSeparateResponsibilities() {
+        val typoRes = predictor.predict(
+            language = KeyboardLanguage.ENGLISH,
+            currentWord = "definately",
+            previousWord = "",
+            personalWords = emptyList(),
+            replacements = emptyList(),
+            learnedWords = emptyList(),
+            enableAutoCorrect = true,
+            enableEmojiSuggestion = true,
+            sentenceBeforeCursor = "I am definately"
+        )
+        assertEquals("definitely", typoRes.leftSuggestion.lowercase())
+        assertTrue(
+            "Right slot must be strictly emoji-only, got ${typoRes.emojiSuggestions}",
+            typoRes.emojiSuggestions.isNotEmpty() && typoRes.emojiSuggestions.first().none { it.isLetterOrDigit() }
+        )
+
+        val bnNext = predictor.predict(
+            language = KeyboardLanguage.BANGLA,
+            currentWord = "",
+            previousWord = "তোমাকে",
+            previousTwoWords = "আমি তোমাকে",
+            personalWords = emptyList(),
+            replacements = emptyList(),
+            learnedWords = emptyList(),
+            enableAutoCorrect = false,
+            enableEmojiSuggestion = true,
+            sentenceBeforeCursor = "আমি তোমাকে "
+        )
+        assertTrue(
+            "Expected ভালোবাসি in Bangla smart sense for 'আমি তোমাকে', got left='${bnNext.leftSuggestion}' mid='${bnNext.middleSuggestion}'",
+            bnNext.leftSuggestion.contains("ভালোবাসি") || bnNext.middleSuggestion.contains("ভালোবাসি") || bnNext.suggestions.contains("ভালোবাসি")
+        )
+
+        val enCtx = predictor.predict(
+            language = KeyboardLanguage.ENGLISH,
+            currentWord = "becuse",
+            previousWord = "",
+            personalWords = emptyList(),
+            replacements = emptyList(),
+            learnedWords = emptyList(),
+            enableAutoCorrect = true,
+            enableEmojiSuggestion = true,
+            sentenceBeforeCursor = "becuse"
+        )
+        assertEquals("because", enCtx.leftSuggestion.lowercase())
     }
 }

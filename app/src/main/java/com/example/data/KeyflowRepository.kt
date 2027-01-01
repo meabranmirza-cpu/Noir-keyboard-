@@ -50,6 +50,10 @@ class KeyflowRepository private constructor(context: Context) {
         prefs.updateClipboardMaxItems(maxItems)
         dao.trimClipboardItems(maxItems)
     }
+    suspend fun updateClipboardRetentionHours(hours: Int) {
+        prefs.updateClipboardRetentionHours(hours)
+        purgeExpiredClipboard()
+    }
 
     suspend fun pushRecentEmoji(emoji: String) = prefs.pushRecentEmoji(emoji)
     suspend fun toggleFavoriteEmoji(emoji: String) = prefs.toggleFavoriteEmoji(emoji)
@@ -82,33 +86,73 @@ class KeyflowRepository private constructor(context: Context) {
 
     suspend fun deleteTextReplacement(id: Int) = dao.deleteTextReplacementById(id)
 
-    // Safe, pin-preserving clipboard persistence
-    suspend fun recordClipboardText(rawText: String, maxItems: Int) {
+    // Safe, pin-preserving clipboard persistence with configurable expiration & deduplication
+    suspend fun recordClipboardText(
+        rawText: String,
+        maxItems: Int,
+        retentionHours: Int = ClipboardRetention.DEFAULT_HOURS,
+        allowRefreshTimestampIfDuplicate: Boolean = false
+    ): Boolean {
         val text = rawText.trim()
-        if (text.isEmpty() || text.length > 8000) return
+        if (text.isEmpty() || text.length > 8000) return false
+        val now = System.currentTimeMillis()
+        val expiresAt = ClipboardRetention.expiresAtFor(now, retentionHours)
         val contentType = classifyClipboardContent(text)
-        runCatching {
+        return runCatching {
+            val existing = dao.getClipboardByContent(text)
+            if (existing != null && !allowRefreshTimestampIfDuplicate) {
+                // Avoid resetting the expiration timer when Android re-fires the same clip on resume/focus
+                if (!existing.isPinned && ClipboardRetention.isExpired(existing, now)) {
+                    dao.upsertClipboardPreservePin(
+                        content = text,
+                        contentType = contentType,
+                        now = now,
+                        expiresAtMillis = expiresAt,
+                        keepUnpinnedCount = maxItems.coerceIn(5, 200)
+                    )
+                    return@runCatching true
+                }
+                return@runCatching false
+            }
             dao.upsertClipboardPreservePin(
                 content = text,
                 contentType = contentType,
-                now = System.currentTimeMillis(),
+                now = now,
+                expiresAtMillis = expiresAt,
                 keepUnpinnedCount = maxItems.coerceIn(5, 200)
             )
-        }
+            true
+        }.getOrDefault(false)
+    }
+
+    suspend fun purgeExpiredClipboard(now: Long = System.currentTimeMillis()): Int {
+        return runCatching { dao.deleteExpiredClipboardItems(now) }.getOrDefault(0)
     }
 
     suspend fun markClipboardUsed(id: Int) {
         runCatching { dao.markClipboardUsed(id, System.currentTimeMillis()) }
     }
 
-    suspend fun toggleClipboardPin(id: Int, currentlyPinned: Boolean) {
+    suspend fun toggleClipboardPin(
+        id: Int,
+        currentlyPinned: Boolean,
+        retentionHours: Int = ClipboardRetention.DEFAULT_HOURS
+    ) {
         val nextPinned = !currentlyPinned
-        dao.setClipboardPinned(id, nextPinned, if (nextPinned) System.currentTimeMillis() else 0L)
+        val now = System.currentTimeMillis()
+        val nextExpires = if (nextPinned) 0L else ClipboardRetention.expiresAtFor(now, retentionHours)
+        dao.setClipboardPinned(id, nextPinned, if (nextPinned) now else 0L, nextExpires)
     }
 
-    suspend fun setClipboardPinnedBatch(ids: List<Int>, pinned: Boolean) {
+    suspend fun setClipboardPinnedBatch(
+        ids: List<Int>,
+        pinned: Boolean,
+        retentionHours: Int = ClipboardRetention.DEFAULT_HOURS
+    ) {
         if (ids.isEmpty()) return
-        dao.setClipboardPinnedBatch(ids, pinned, if (pinned) System.currentTimeMillis() else 0L)
+        val now = System.currentTimeMillis()
+        val nextExpires = if (pinned) 0L else ClipboardRetention.expiresAtFor(now, retentionHours)
+        dao.setClipboardPinnedBatch(ids, pinned, if (pinned) now else 0L, nextExpires)
     }
 
     suspend fun deleteClipboardItem(id: Int) = dao.deleteClipboardItemById(id)
@@ -200,7 +244,10 @@ class KeyflowRepository private constructor(context: Context) {
                     trimmed.startsWith("https://", true) ||
                     trimmed.startsWith("www.", true) -> "URL"
                 Regex("""^[^@\s]+@[^@\s]+\.[^@\s]+$""").matches(trimmed) -> "EMAIL"
+                Regex("""^[+]?[\d\s\-()]{7,20}$""").matches(trimmed) &&
+                    trimmed.count { it.isDigit() } >= 7 -> "PHONE"
                 Regex("""^[+]?[\d\s\-()./]{4,24}$""").matches(trimmed) -> "NUMBER"
+                trimmed.contains('\n') -> "MULTILINE"
                 else -> "TEXT"
             }
         }

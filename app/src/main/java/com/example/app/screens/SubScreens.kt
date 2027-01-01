@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.app.components.IosGlassDialog
 import com.example.app.components.IosGroupedCard
 import com.example.app.components.IosRowDivider
 import com.example.app.components.IosSectionFooter
@@ -57,8 +58,10 @@ import com.example.app.components.IosSectionHeader
 import com.example.app.components.IosSegmentedPicker
 import com.example.app.components.IosSliderRow
 import com.example.app.components.IosToggleRow
+import com.example.app.components.noirAmbientBackdrop
 import com.example.data.AppearanceMode
 import com.example.data.ClipboardItemEntity
+import com.example.data.ClipboardRetention
 import com.example.data.KeyboardLanguage
 import com.example.data.KeyboardSettings
 import com.example.data.OneHandedMode
@@ -78,7 +81,8 @@ fun SubScreenScaffold(
     content: @Composable (PaddingValues) -> Unit
 ) {
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        modifier = Modifier.noirAmbientBackdrop(),
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
             TopAppBar(
                 title = { Text(title, fontWeight = FontWeight.SemiBold) },
@@ -91,7 +95,7 @@ fun SubScreenScaffold(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent
                 )
             )
         },
@@ -513,6 +517,8 @@ fun ClipboardSettingsScreen(
     items: List<ClipboardItemEntity>,
     onToggleEnabled: (Boolean) -> Unit,
     onSetMaxItems: (Int) -> Unit,
+    onSetRetentionHours: (Int) -> Unit = {},
+    onClearExpired: () -> Unit = {},
     onTogglePin: (ClipboardItemEntity) -> Unit,
     onDeleteItem: (Int) -> Unit,
     onClearUnpinned: () -> Unit,
@@ -521,16 +527,20 @@ fun ClipboardSettingsScreen(
 ) {
     var pendingDeletePinned by remember { mutableStateOf<ClipboardItemEntity?>(null) }
     var confirmClearAll by remember { mutableStateOf(false) }
+    val nowMillis = remember(items) { System.currentTimeMillis() }
     val pinnedItems = remember(items) { items.filter { it.isPinned } }
+    val expiringSoonItems = remember(items, nowMillis) {
+        items.filter { ClipboardRetention.isExpiringSoon(it, nowMillis) }
+    }
     val recentItems = remember(items) { items.filter { !it.isPinned } }
 
     SubScreenScaffold(title = "Clipboard History", onBack = onBack) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(bottom = 32.dp)
+            contentPadding = PaddingValues(bottom = 36.dp)
         ) {
             item {
-                IosSectionHeader("Settings")
+                IosSectionHeader("Settings & Expiration")
                 IosGroupedCard {
                     IosToggleRow(
                         title = "Save Clipboard History",
@@ -538,6 +548,25 @@ fun ClipboardSettingsScreen(
                         checked = settings.clipboardHistoryEnabled,
                         onCheckedChange = onToggleEnabled
                     )
+                    IosRowDivider()
+                    Column(
+                        modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Auto-Expire Unpinned Clips",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        val hours = ClipboardRetention.allowedHours
+                        IosSegmentedPicker(
+                            options = hours.map { "${it}h" },
+                            selectedIndex = hours.indexOf(settings.clipboardRetentionHours).coerceAtLeast(
+                                hours.indexOf(ClipboardRetention.DEFAULT_HOURS)
+                            ),
+                            onSelected = { onSetRetentionHours(hours[it]) }
+                        )
+                    }
                     IosRowDivider()
                     IosSliderRow(
                         title = "Max Recent (Unpinned) Clips",
@@ -547,7 +576,9 @@ fun ClipboardSettingsScreen(
                         onValueChange = { onSetMaxItems(it.roundToInt()) }
                     )
                 }
-                IosSectionFooter("Pinned clips are stored permanently and are never trimmed, expired, or removed by Clear Unpinned.")
+                IosSectionFooter(
+                    "Unpinned clips expire after ${settings.clipboardRetentionHours} hours automatically (checked when keyboard opens and when the app resumes). Pinned clips never expire."
+                )
             }
 
             if (pinnedItems.isNotEmpty()) {
@@ -604,13 +635,26 @@ fun ClipboardSettingsScreen(
                                     .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = item.content,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = item.content,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val metaParts = buildList {
+                                        if (item.contentType != "TEXT") add(item.contentType)
+                                        if (item.expiresAtMillis > 0L) add(ClipboardRetention.formatRemaining(item, nowMillis))
+                                    }
+                                    if (metaParts.isNotEmpty()) {
+                                        val soon = ClipboardRetention.isExpiringSoon(item, nowMillis)
+                                        Text(
+                                            text = metaParts.joinToString(" • "),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (soon) androidx.compose.ui.graphics.Color(0xFFD97706) else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                                 IconButton(onClick = { onTogglePin(item) }) {
                                     Icon(
                                         imageVector = Icons.Outlined.PushPin,
@@ -635,8 +679,13 @@ fun ClipboardSettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        if (expiringSoonItems.isNotEmpty() || recentItems.any { it.expiresAtMillis in 1..nowMillis }) {
+                            TextButton(onClick = onClearExpired, modifier = Modifier.weight(1f)) {
+                                Text("Clear Expired")
+                            }
+                        }
                         TextButton(onClick = onClearUnpinned, modifier = Modifier.weight(1f)) {
                             Text("Clear Recent")
                         }
@@ -650,43 +699,29 @@ fun ClipboardSettingsScreen(
     }
 
     pendingDeletePinned?.let { target ->
-        AlertDialog(
+        IosGlassDialog(
             onDismissRequest = { pendingDeletePinned = null },
-            title = { Text("Delete Pinned Clip?") },
-            text = { Text("This clip is permanently pinned. Delete it anyway?") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onDeleteItem(target.id)
-                        pendingDeletePinned = null
-                    }
-                ) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDeletePinned = null }) { Text("Cancel") }
+            title = "Delete Pinned Clip?",
+            body = { Text("This clip is permanently pinned. Delete it anyway?") },
+            confirmText = "Delete",
+            isDestructive = true,
+            onConfirm = {
+                onDeleteItem(target.id)
+                pendingDeletePinned = null
             }
         )
     }
 
     if (confirmClearAll) {
-        AlertDialog(
+        IosGlassDialog(
             onDismissRequest = { confirmClearAll = false },
-            title = { Text("Clear All Clips Including Pinned?") },
-            text = { Text("This removes all saved recent AND permanently pinned clipboard entries.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onClearAll()
-                        confirmClearAll = false
-                    }
-                ) {
-                    Text("Clear All", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmClearAll = false }) { Text("Cancel") }
+            title = "Clear All Clips Including Pinned?",
+            body = { Text("This removes all saved recent AND permanently pinned clipboard entries.") },
+            confirmText = "Clear All",
+            isDestructive = true,
+            onConfirm = {
+                onClearAll()
+                confirmClearAll = false
             }
         )
     }
@@ -801,22 +836,17 @@ fun PrivacyScreen(
     }
 
     if (confirmClear) {
-        AlertDialog(
+        IosGlassDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text("Erase All Local Data?") },
-            text = { Text("This deletes saved clipboard clips, personal dictionary entries, learned frequencies, and resets all preferences.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onClearAllLocalData()
-                        confirmClear = false
-                    }
-                ) {
-                    Text("Erase", color = MaterialTheme.colorScheme.error)
-                }
+            title = "Erase All Local Data?",
+            body = {
+                Text("This deletes saved clipboard clips, personal dictionary entries, learned frequencies, and resets all preferences.")
             },
-            dismissButton = {
-                TextButton(onClick = { confirmClear = false }) { Text("Cancel") }
+            confirmText = "Erase",
+            isDestructive = true,
+            onConfirm = {
+                onClearAllLocalData()
+                confirmClear = false
             }
         )
     }

@@ -127,6 +127,8 @@ class KeyflowImeService : InputMethodService(),
                     onSwipeTrailCompleted = controller::onSwipeTrailCompleted,
                     onSuggestionSelected = controller::onSuggestionSelected,
                     onRemoveDuplicateWord = controller::onRemoveDuplicateWord,
+                    onPasteSuggestionClick = controller::onPasteSuggestionClick,
+                    onDismissPasteSuggestion = controller::onDismissPasteSuggestion,
                     onUndoCorrection = controller::onUndoAutoCorrection,
                     onEmojiSelected = controller::onEmojiSelected,
                     onToggleFavoriteEmoji = controller::toggleFavoriteEmoji,
@@ -142,6 +144,7 @@ class KeyflowImeService : InputMethodService(),
                     onClipboardDelete = controller::deleteClipboardItem,
                     onClipboardDeleteBatch = controller::deleteClipboardItems,
                     onClipboardClear = controller::clearUnpinnedClipboard,
+                    onClearExpiredClipboard = controller::purgeExpiredClipboard,
                     onClipboardCopyAgain = { text -> copyToSystemClipboard(text) },
                     onImportSystemClipboard = { importPrimaryClipNow() },
                     onVoiceClick = controller::triggerVoiceTyping,
@@ -178,6 +181,14 @@ class KeyflowImeService : InputMethodService(),
         window?.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
         moveToLifecycleState(Lifecycle.State.RESUMED)
         controller.onStartInput(info)
+        controller.purgeExpiredClipboard()
+        importPrimaryClipNow()
+    }
+
+    override fun onWindowShown() {
+        super.onWindowShown()
+        controller.purgeExpiredClipboard()
+        importPrimaryClipNow()
     }
 
     override fun onUpdateSelection(

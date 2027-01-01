@@ -10,18 +10,19 @@ import kotlin.math.abs
 
 data class PredictionResult(
     val suggestions: List<String>,
-    val autoCorrection: String? = null
+    val autoCorrection: String? = null,
+    val leftSuggestion: String = "",
+    val middleSuggestion: String = "",
+    val emojiSuggestions: List<String> = emptyList()
 )
 
 /**
- * Fast, offline, privacy-first predictive text & autocorrect engine for English and Bangla.
+ * Fast, offline, privacy-first unified Smart Sense engine for English, Bangla, and Banglish.
  * Zero network calls.
- * - Pre-indexed prefix completion ranked by dictionary frequency + personal dictionary + learned words
- * - Trigram & bigram context-aware next-word prediction
- * - QWERTY-weighted Damerau-Levenshtein typo correction (edit distance 1 & 2) + Bangla spelling similarity
- * - Mixed-script awareness (detects Latin vs Bangla word script cleanly)
- * - Exact text replacement shortcuts (e.g. "omw" -> "On my way!")
- * - Optional inline emoji hint in the third slot
+ * Strict 3-slot suggestion contract:
+ * - LEFT (Correct Word Sense): typo fix, incomplete word completion, or strongest contextual next word
+ * - MIDDLE (Personal Writing Style Sense): learned habits/expressions, Banglish variants, or natural alternative
+ * - RIGHT (Emoji Sense): strictly emoji-only emotion/intent/negation-aware recommendations
  */
 class PredictionEngine {
 
@@ -46,6 +47,11 @@ class PredictionEngine {
             valueTransform = { it.key to it.value }
         )
 
+    private val cacheLock = Any()
+    private val predictionCache = object : LinkedHashMap<String, PredictionResult>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PredictionResult>?): Boolean = size > 96
+    }
+
     fun predict(
         language: KeyboardLanguage,
         currentWord: String,
@@ -57,26 +63,51 @@ class PredictionEngine {
         enableEmojiSuggestion: Boolean,
         previousTwoWords: String = "",
         writingContext: WritingContextKey = WritingContextKey.GENERAL,
-        personalPatterns: List<UserPatternEntity> = emptyList()
+        personalPatterns: List<UserPatternEntity> = emptyList(),
+        sentenceBeforeCursor: String = ""
     ): PredictionResult {
         val word = currentWord.trim()
         val prev = previousWord.trim().lowercase()
+        val prevRaw = previousWord.trim()
         val prevPair = previousTwoWords.trim().lowercase()
+        val prevPairRaw = previousTwoWords.trim()
+        val fullBefore = if (sentenceBeforeCursor.isNotBlank()) sentenceBeforeCursor else listOf(prevPairRaw, word).filter { it.isNotBlank() }.joinToString(" ")
+        val prevThreeRaw = extractLastWords(sentenceBeforeCursor, word, 3)
 
-        // 1. Exact text replacement shortcut match takes highest priority
+        val isBanglaSentence = language == KeyboardLanguage.BANGLA ||
+            word.any { it in '\u0980'..'\u09FF' } ||
+            prevRaw.any { it in '\u0980'..'\u09FF' }
+
+        val emojiList = if (enableEmojiSuggestion) {
+            EmojiSenseEngine.suggest(fullBefore, word, isBanglaSentence)
+        } else {
+            emptyList()
+        }
+
+        // Fast cache hit only when custom lists are small/static key
+        val cacheKey = "${language.code}|$writingContext|$enableAutoCorrect|$enableEmojiSuggestion|$word|$prevPairRaw|${personalWords.size}|${learnedWords.size}|${personalPatterns.size}|${replacements.size}|${fullBefore.takeLast(48)}"
+        synchronized(cacheLock) {
+            predictionCache[cacheKey]?.let { return it }
+        }
+
+        // 1. Exact text replacement shortcut match
         if (word.isNotEmpty()) {
             val replacement = replacements.firstOrNull {
                 it.shortcut.equals(word, ignoreCase = true)
             }
             if (replacement != null) {
-                return PredictionResult(
-                    suggestions = listOf(word, replacement.phrase),
-                    autoCorrection = null
+                val res = PredictionResult(
+                    suggestions = listOfNotNull(word, replacement.phrase, emojiList.firstOrNull()),
+                    autoCorrection = null,
+                    leftSuggestion = word,
+                    middleSuggestion = replacement.phrase,
+                    emojiSuggestions = emojiList
                 )
+                return cacheAndReturn(cacheKey, res)
             }
         }
 
-        // 2. Empty current word -> Personal Intelligence (learned trigrams/bigrams/phrases + Banglish) then dictionary fallback
+        // 2. Empty current word -> Left: strongest contextual next word, Middle: personal style / alternative, Right: Emoji-only
         if (word.isEmpty()) {
             val (personalNext, personalPhrase) = PersonalIntelligenceEngine.predictNextWords(
                 patterns = personalPatterns,
@@ -84,42 +115,53 @@ class PredictionEngine {
                 previousTwoWords = prevPair,
                 contextKey = writingContext
             )
-            val dictNext = if (language == KeyboardLanguage.BANGLA) {
+            val intentNext = if (isBanglaSentence) {
+                SmartSenseEngine.lookupBanglaIntent(prevRaw, prevPairRaw, prevThreeRaw)
+            } else {
+                SmartSenseEngine.lookupEnglishIntent(prevPair, prevThreeRaw.lowercase())
+            }
+            val dictNext = intentNext ?: if (language == KeyboardLanguage.BANGLA) {
                 DictionaryData.banglaTrigrams[prevPair]
                     ?: DictionaryData.banglaBigrams[prev]
-                    ?: listOf("আমি", "কেমন", "ভালো")
+                    ?: listOf("আমি", "তুমি", "কেমন")
             } else {
                 DictionaryData.englishTrigrams[prevPair]
                     ?: DictionaryData.englishBigrams[prev]
                     ?: listOf("I", "The", "How")
             }
-            val merged = buildList {
-                if (personalNext.isNotEmpty()) add(personalNext[0])
-                if (personalPhrase != null && personalPhrase !in this) {
-                    add(personalPhrase)
-                }
+
+            val leftSlot = dictNext.firstOrNull() ?: personalNext.firstOrNull() ?: if (language == KeyboardLanguage.BANGLA) "আমি" else "I"
+            val middleCandidates = buildList {
+                personalPhrase?.let { if (!it.equals(leftSlot, ignoreCase = true)) add(it) }
                 for (w in personalNext) {
-                    if (size >= 3) break
-                    if (w !in this) add(w)
+                    if (!w.equals(leftSlot, ignoreCase = true) && w !in this) add(w)
                 }
                 for (w in dictNext) {
-                    if (size >= 3) break
-                    if (w !in this) add(w)
+                    if (!w.equals(leftSlot, ignoreCase = true) && w !in this) add(w)
                 }
             }
-            val emojiHint = if (enableEmojiSuggestion) {
-                EmojiCatalog.suggestForWord(prevPair) ?: EmojiCatalog.suggestForWord(prev)
-            } else null
+            val middleSlot = middleCandidates.firstOrNull()
+                ?: if (language == KeyboardLanguage.BANGLA) "ভালো" else "The"
 
-            val list = if (emojiHint != null && merged.isNotEmpty() && emojiHint !in merged) {
-                listOf(merged[0], merged.getOrElse(1) { merged[0] }, emojiHint).distinct()
-            } else {
-                merged
-            }
-            return PredictionResult(suggestions = list.take(3))
+            val merged = buildList {
+                add(leftSlot)
+                if (middleSlot.isNotBlank() && middleSlot !in this) add(middleSlot)
+                emojiList.firstOrNull()?.let { if (it !in this) add(it) }
+            }.take(3)
+
+            return cacheAndReturn(
+                cacheKey,
+                PredictionResult(
+                    suggestions = merged,
+                    autoCorrection = null,
+                    leftSuggestion = leftSlot,
+                    middleSuggestion = middleSlot,
+                    emojiSuggestions = emojiList
+                )
+            )
         }
 
-        // 3. Detect script of current word so mixed Bangla-English typing stays accurate without mixing junk
+        // 3. Detect script of current word so mixed Bangla-English typing stays accurate without junk
         val hasBanglaChars = word.any { it in '\u0980'..'\u09FF' }
         val hasLatinChars = word.any { it in 'a'..'z' || it in 'A'..'Z' }
         val effectiveLanguage = when {
@@ -136,6 +178,7 @@ class PredictionEngine {
 
         fun matchCase(candidate: String): String {
             if (effectiveLanguage == KeyboardLanguage.BANGLA) return candidate
+            if (candidate.contains('\'')) return candidate
             return when {
                 isAllCaps -> candidate.uppercase()
                 isCapitalized -> candidate.replaceFirstChar { it.uppercaseChar() }
@@ -143,20 +186,26 @@ class PredictionEngine {
             }
         }
 
-        // 4. Context boost words (from trigram/bigram preceding the word being typed)
+        // 4. Context boost words from Smart Sense + dictionary n-grams
         val contextBoostSet = if (effectiveLanguage == KeyboardLanguage.BANGLA) {
-            (DictionaryData.banglaTrigrams[prevPair].orEmpty() + DictionaryData.banglaBigrams[prev].orEmpty()).toSet()
+            (SmartSenseEngine.lookupBanglaIntent(prevRaw, prevPairRaw, prevThreeRaw).orEmpty() +
+                DictionaryData.banglaTrigrams[prevPair].orEmpty() +
+                DictionaryData.banglaBigrams[prev].orEmpty()).toSet()
         } else {
-            (DictionaryData.englishTrigrams[prevPair].orEmpty() + DictionaryData.englishBigrams[prev].orEmpty())
+            (SmartSenseEngine.lookupEnglishIntent(prevPair, prevThreeRaw.lowercase()).orEmpty() +
+                DictionaryData.englishTrigrams[prevPair].orEmpty() +
+                DictionaryData.englishBigrams[prev].orEmpty())
                 .map { it.lowercase() }.toSet()
         }
 
-        // 5. Build ranked candidate pool: Personal + PersonalIntelligence + Learned + Bucketed Base Dictionary
-        val scored = HashMap<String, Int>(24)
+        // 5. Build ranked candidate pools: standard/dictionary (for Left) and personal style (for Middle)
+        val dictScored = HashMap<String, Int>(24)
+        val personalScored = HashMap<String, Int>(16)
+
         for (lw in learnedWords) {
             if (lw.languageCode == effectiveLanguage.code && lw.word.lowercase().startsWith(lowerWord)) {
                 val boost = if (lw.word.lowercase() in contextBoostSet) 260 else 0
-                scored[lw.word] = 950 + (lw.frequency * 25).coerceAtMost(520) + boost
+                personalScored[lw.word] = 950 + (lw.frequency * 25).coerceAtMost(520) + boost
             }
         }
         val personalBoosts = PersonalIntelligenceEngine.boostPrefixMatches(
@@ -166,12 +215,12 @@ class PredictionEngine {
             contextKey = writingContext
         )
         for ((pWord, boostPts) in personalBoosts) {
-            val existing = scored[pWord] ?: 900
-            scored[pWord] = existing + boostPts
+            personalScored[pWord] = (personalScored[pWord] ?: 900) + boostPts
         }
         for (pw in personalWords) {
             if (pw.word.lowercase().startsWith(lowerWord)) {
-                scored[pw.word] = 1650
+                personalScored[pw.word] = 1650
+                dictScored[pw.word] = 1650
             }
         }
 
@@ -181,25 +230,29 @@ class PredictionEngine {
             for ((candidate, freq) in bucket) {
                 val candKey = if (effectiveLanguage == KeyboardLanguage.BANGLA) candidate else candidate.lowercase()
                 if (candKey.startsWith(lowerWord)) {
-                    val contextBoost = if (candKey in contextBoostSet) 320 else 0
+                    val contextBoost = if (candKey in contextBoostSet) 360 else 0
                     val exactLengthBonus = if (candKey.length == lowerWord.length) 60 else 0
-                    val existing = scored[candidate]
                     val score = freq + contextBoost + exactLengthBonus
+                    val existing = dictScored[candidate]
                     if (existing == null || score > existing) {
-                        scored[candidate] = score
+                        dictScored[candidate] = score
                     }
                 }
             }
         }
 
-        val prefixMatches = scored.entries
-            .sortedByDescending { it.value }
-            .map { matchCase(it.key) }
-            .distinct()
+        val dictMatches = dictScored.entries.sortedByDescending { it.value }.map { matchCase(it.key) }.distinct()
+        val personalMatches = personalScored.entries.sortedByDescending { it.value }.map { matchCase(it.key) }.distinct()
 
         val isPersonalExact = personalWords.any { it.word.equals(word, ignoreCase = true) }
+        val isPreservedMixed = effectiveLanguage == KeyboardLanguage.ENGLISH &&
+            isBanglaSentence && SmartSenseEngine.isPreservedEnglishTerm(word)
+        val banglishTarget = if (effectiveLanguage == KeyboardLanguage.ENGLISH) {
+            SmartSenseEngine.banglishSuggestion(word)
+        } else null
         val isBanglish = effectiveLanguage == KeyboardLanguage.ENGLISH &&
-            (PersonalIntelligenceEngine.isLikelyBanglishWord(word) ||
+            (banglishTarget != null ||
+                PersonalIntelligenceEngine.isLikelyBanglishWord(word) ||
                 PersonalIntelligenceEngine.isLikelyBanglishWord(prev))
         val isBaseExact = if (effectiveLanguage == KeyboardLanguage.BANGLA) {
             word in banglaExact
@@ -207,9 +260,14 @@ class PredictionEngine {
             lowerWord in englishLowerExact
         }
 
-        // 6. Autocorrect & Spelling Similarity check (protect Banglish words from English corruption)
-        var correction: String? = null
-        val fuzzySuggestion: String? = if (!isPersonalExact && !isBaseExact && !isBanglish && word.length >= 3) {
+        // 6. Spelling correction check (never corrupt Banglish or preserved English terms inside Bangla)
+        val knownTypo = if (effectiveLanguage == KeyboardLanguage.ENGLISH && !isPersonalExact && !isBanglish && !isPreservedMixed) {
+            DictionaryData.commonTypos[lowerWord] ?: SmartSenseEngine.extraEnglishTypos[lowerWord]
+        } else null
+
+        val fuzzySuggestion: String? = if (
+            knownTypo == null && !isPersonalExact && !isBaseExact && !isBanglish && !isPreservedMixed && word.length >= 3
+        ) {
             if (effectiveLanguage == KeyboardLanguage.ENGLISH) {
                 findClosestEnglishWord(lowerWord, contextBoostSet)?.let(::matchCase)
             } else {
@@ -217,83 +275,82 @@ class PredictionEngine {
             }
         } else null
 
-        if (enableAutoCorrect && effectiveLanguage == KeyboardLanguage.ENGLISH && !isPersonalExact && !isBanglish) {
-            val typo = DictionaryData.commonTypos[lowerWord]
-            if (typo != null && typo != word) {
-                correction = if (typo.startsWith("I") || typo == "I") typo else matchCase(typo)
-            } else if (!isBaseExact && word.length >= 3) {
-                correction = fuzzySuggestion
-            }
+        val bestSpellingFix: String? = knownTypo?.let {
+            if (it.startsWith("I") || it.contains('\'')) it else matchCase(it)
+        } ?: fuzzySuggestion
+
+        val autoCorrection = if (enableAutoCorrect && effectiveLanguage == KeyboardLanguage.ENGLISH && !isPersonalExact && !isBanglish && !isPreservedMixed) {
+            bestSpellingFix?.takeIf { !it.equals(word, ignoreCase = true) }
+        } else null
+
+        // 7. Strict 3-slot assignment:
+        //    - LEFT (Correct Word Sense): spelling correction > top prefix completion > exact valid word
+        //    - MIDDLE (Personal Writing Style Sense): Banglish match > personal habit/learned word > literal typed word (when correcting) > next contextual word
+        //    - RIGHT (Emoji Sense): strictly emoji-only list
+        val leftSlot: String = when {
+            bestSpellingFix != null && !isBaseExact && !isPersonalExact -> bestSpellingFix
+            knownTypo != null && !knownTypo.equals(word, ignoreCase = true) -> matchCase(knownTypo)
+            !isBaseExact && !isPersonalExact && dictMatches.isNotEmpty() -> dictMatches[0]
+            else -> word
         }
 
-        // 7. Compose intelligent 3-slot prediction bar:
-        //    - If autocorrecting: Left = literal word, Center = correction, Right = emoji / alternative
-        //    - If partial prefix: Left = top completion, Center = best alternative / predicted, Right = next / emoji
-        //    - If exact valid word: Left = word, Center = next best completion/context, Right = emoji / alternative
-        val emojiHint = if (enableEmojiSuggestion) EmojiCatalog.suggestForWord(lowerWord) else null
-        val suggestions = buildList {
-            when {
-                correction != null -> {
-                    add(word)
-                    if (correction !in this) add(correction)
-                }
-                !isBaseExact && !isPersonalExact && prefixMatches.isNotEmpty() -> {
-                    // Top completion first (most likely word completion!)
-                    add(prefixMatches[0])
-                    if (prefixMatches.size > 1 && prefixMatches[1] !in this) {
-                        add(prefixMatches[1])
-                    } else if (fuzzySuggestion != null && fuzzySuggestion !in this) {
-                        add(fuzzySuggestion)
-                    } else if (word !in this) {
-                        add(word)
-                    }
-                }
-                !isBaseExact && !isPersonalExact && fuzzySuggestion != null -> {
-                    add(fuzzySuggestion)
-                    if (word !in this) add(word)
-                }
-                else -> {
-                    add(word)
-                    val second = prefixMatches.firstOrNull { !it.equals(word, ignoreCase = true) }
-                        ?: if (effectiveLanguage == KeyboardLanguage.ENGLISH) {
-                            (DictionaryData.englishBigrams[lowerWord]?.firstOrNull())?.let(::matchCase)
-                        } else {
-                            DictionaryData.banglaBigrams[word]?.firstOrNull()
-                        }
-                    if (second != null && second !in this) add(second)
-                }
-            }
+        val middleSlot: String = when {
+            banglishTarget != null && !banglishTarget.equals(leftSlot, ignoreCase = true) -> banglishTarget
+            personalMatches.firstOrNull { !it.equals(leftSlot, ignoreCase = true) } != null ->
+                personalMatches.first { !it.equals(leftSlot, ignoreCase = true) }
+            bestSpellingFix != null && !leftSlot.equals(word, ignoreCase = true) -> word
+            dictMatches.firstOrNull { !it.equals(leftSlot, ignoreCase = true) } != null ->
+                dictMatches.first { !it.equals(leftSlot, ignoreCase = true) }
+            effectiveLanguage == KeyboardLanguage.BANGLA ->
+                SmartSenseEngine.banglaWordNext[word]?.firstOrNull()
+                    ?: DictionaryData.banglaBigrams[word]?.firstOrNull()
+                    ?: "ভালো"
+            else ->
+                DictionaryData.englishBigrams[lowerWord]?.firstOrNull()?.let(::matchCase)
+                    ?: "and"
+        }
 
-            if (emojiHint != null && emojiHint !in this && size < 3) {
-                add(emojiHint)
+        val suggestions = buildList {
+            add(leftSlot)
+            if (middleSlot.isNotBlank() && !middleSlot.equals(leftSlot, ignoreCase = true)) {
+                add(middleSlot)
             }
-            for (cand in prefixMatches) {
-                if (size >= 3) break
-                if (cand !in this) add(cand)
-            }
-            if (size < 3 && fuzzySuggestion != null && fuzzySuggestion !in this) {
-                add(fuzzySuggestion)
-            }
-            if (size < 3 && word !in this) {
-                add(word)
+            if (enableEmojiSuggestion) {
+                emojiList.firstOrNull()?.let { if (it !in this) add(it) }
             }
             if (size < 3) {
-                val fallbacks = if (effectiveLanguage == KeyboardLanguage.BANGLA) {
-                    listOf("আমি", "ভালো", "আছে")
-                } else {
-                    listOf("the", "and", "to").map(::matchCase)
-                }
-                for (fb in fallbacks) {
-                    if (size >= 3) break
-                    if (fb !in this) add(fb)
-                }
+                dictMatches.firstOrNull { it !in this }?.let { add(it) }
             }
         }.take(3)
 
-        return PredictionResult(
-            suggestions = suggestions,
-            autoCorrection = correction
+        return cacheAndReturn(
+            cacheKey,
+            PredictionResult(
+                suggestions = suggestions,
+                autoCorrection = autoCorrection,
+                leftSuggestion = leftSlot,
+                middleSuggestion = middleSlot,
+                emojiSuggestions = emojiList
+            )
         )
+    }
+
+    private fun cacheAndReturn(key: String, result: PredictionResult): PredictionResult {
+        synchronized(cacheLock) {
+            predictionCache[key] = result
+        }
+        return result
+    }
+
+    private fun extractLastWords(before: String, currentWord: String, count: Int): String {
+        val trimmed = if (currentWord.isNotEmpty() && before.trimEnd().endsWith(currentWord)) {
+            before.trimEnd().dropLast(currentWord.length).trimEnd()
+        } else {
+            before.trimEnd()
+        }
+        if (trimmed.isEmpty()) return ""
+        val parts = trimmed.split(Regex("""\s+""")).filter { it.isNotBlank() }
+        return parts.takeLast(count).joinToString(" ")
     }
 
     fun checkReplacement(word: String, replacements: List<TextReplacementEntity>): String? {

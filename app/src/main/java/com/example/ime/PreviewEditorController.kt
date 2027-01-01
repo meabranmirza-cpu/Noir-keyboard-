@@ -75,6 +75,18 @@ class PreviewEditorController(
     var suggestions by mutableStateOf(listOf("I", "The", "How"))
         private set
 
+    var leftSuggestion by mutableStateOf("I")
+        private set
+
+    var middleSuggestion by mutableStateOf("The")
+        private set
+
+    var emojiSuggestions by mutableStateOf(listOf("😊", "✨", "👍"))
+        private set
+
+    var pasteSuggestion by mutableStateOf<ClipboardItemEntity?>(null)
+        private set
+
     var inlineHint by mutableStateOf<String?>(null)
         private set
 
@@ -183,6 +195,10 @@ class PreviewEditorController(
             shiftState = shiftState,
             banglaLayer = banglaLayer,
             suggestions = suggestions,
+            leftSuggestion = leftSuggestion,
+            middleSuggestion = middleSuggestion,
+            emojiSuggestions = emojiSuggestions,
+            pasteSuggestion = if (isSensitive) null else pasteSuggestion,
             inlineHint = inlineHint,
             pendingAutoCorrection = pendingAutoCorrection,
             undoCorrection = undoCorrection,
@@ -267,6 +283,8 @@ class PreviewEditorController(
         lastSwipedLength = commit.length
         if (shiftState == ShiftState.SHIFTED) shiftState = ShiftState.OFF
         suggestions = matches.take(3)
+        leftSuggestion = matches.getOrNull(0).orEmpty()
+        middleSuggestion = matches.getOrNull(1).orEmpty()
         undoCorrection = null
     }
 
@@ -314,7 +332,20 @@ class PreviewEditorController(
         if (isSensitiveField()) return
         lastSwipedLength = 0
         insertAtCursor(item.content)
+        pasteSuggestion = null
         layoutMode = KeyboardLayoutMode.ALPHA
+    }
+
+    fun onDismissPasteSuggestion() {
+        pasteSuggestion = null
+    }
+
+    fun setDetectedClipboardPreview(item: ClipboardItemEntity?) {
+        if (isSensitiveField()) {
+            pasteSuggestion = null
+            return
+        }
+        pasteSuggestion = item
     }
 
     private fun isSensitiveField(): Boolean {
@@ -702,6 +733,9 @@ class PreviewEditorController(
         )
         if (!currentSettings.predictiveTextEnabled || !allowsSug) {
             suggestions = emptyList()
+            leftSuggestion = ""
+            middleSuggestion = ""
+            emojiSuggestions = emptyList()
             pendingAutoCorrection = null
             duplicateWord = null
             inlineHint = null
@@ -732,12 +766,16 @@ class PreviewEditorController(
             enableEmojiSuggestion = currentSettings.emojiSuggestionsEnabled,
             previousTwoWords = prevTwo,
             writingContext = ctxKey,
-            personalPatterns = personalPatterns
+            personalPatterns = personalPatterns,
+            sentenceBeforeCursor = before
         )
         suggestions = res.suggestions
+        leftSuggestion = res.leftSuggestion
+        middleSuggestion = res.middleSuggestion
+        emojiSuggestions = res.emojiSuggestions
         pendingAutoCorrection = res.autoCorrection
-        val candidateHint = res.suggestions.firstOrNull {
-            it.lowercase().startsWith(curr.lowercase()) && !it.equals(curr, ignoreCase = true)
+        val candidateHint = listOf(res.leftSuggestion, res.middleSuggestion).firstOrNull {
+            it.isNotBlank() && it.lowercase().startsWith(curr.lowercase()) && !it.equals(curr, ignoreCase = true)
         }
         inlineHint = if (currentSettings.inlinePredictionsEnabled && curr.length >= 2) candidateHint else null
     }

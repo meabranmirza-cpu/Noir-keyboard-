@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.ClipboardItemEntity
+import com.example.data.ClipboardRetention
 import com.example.ui.theme.InterFontFamily
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -81,6 +82,7 @@ fun ClipboardPanel(
     onDelete: (ClipboardItemEntity) -> Unit,
     onDeleteBatch: (List<Int>) -> Unit = {},
     onClearUnpinned: () -> Unit,
+    onClearExpired: () -> Unit = {},
     onCopyAgain: (String) -> Unit = {},
     onImportSystemClipboard: () -> Boolean = { false },
     onCloseToAlpha: () -> Unit
@@ -90,13 +92,23 @@ fun ClipboardPanel(
     val selectedIds = remember { mutableStateListOf<Int>() }
     var importFeedback by remember { mutableStateOf<String?>(null) }
     var pendingDeletePinned by remember { mutableStateOf<List<ClipboardItemEntity>?>(null) }
+    val nowMillis = remember(items) { System.currentTimeMillis() }
 
     val filtered = remember(items, searchQuery) {
         val q = searchQuery.trim()
         if (q.isEmpty()) items else items.filter { it.content.contains(q, ignoreCase = true) }
     }
     val pinnedItems = remember(filtered) { filtered.filter { it.isPinned } }
-    val recentItems = remember(filtered) { filtered.filter { !it.isPinned } }
+    val expiringSoonItems = remember(filtered, nowMillis) {
+        filtered.filter { ClipboardRetention.isExpiringSoon(it, nowMillis) }
+    }
+    val expiredCount = remember(items, nowMillis) {
+        items.count { ClipboardRetention.isExpired(it, nowMillis) }
+    }
+    val recentItems = remember(filtered, expiringSoonItems) {
+        val expiringIds = expiringSoonItems.map { it.id }.toSet()
+        filtered.filter { !it.isPinned && it.id !in expiringIds }
+    }
 
     fun toggleSelect(id: Int) {
         if (id in selectedIds) selectedIds.remove(id) else selectedIds.add(id)
@@ -183,7 +195,21 @@ fun ClipboardPanel(
                             )
                         }
                     }
-                    if (recentItems.isNotEmpty()) {
+                    if (expiredCount > 0) {
+                        Text(
+                            text = "Clear Expired",
+                            color = Color(0xFFE07A00),
+                            fontFamily = InterFontFamily,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onClearExpired)
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                .testTag("clipboard_clear_expired_button")
+                        )
+                    }
+                    if (recentItems.isNotEmpty() || expiringSoonItems.isNotEmpty()) {
                         Text(
                             text = "Clear",
                             color = colors.secondaryText,
@@ -412,6 +438,42 @@ fun ClipboardPanel(
                         items(pinnedItems, key = { "pin_${it.id}" }) { item ->
                             ClipboardEntryRow(
                                 item = item,
+                                nowMillis = nowMillis,
+                                colors = colors,
+                                motion = motion,
+                                selectionMode = selectionMode,
+                                isSelected = item.id in selectedIds,
+                                onTap = {
+                                    if (selectionMode) toggleSelect(item.id) else onPaste(item)
+                                },
+                                onLongPressSelect = {
+                                    selectionMode = true
+                                    if (item.id !in selectedIds) selectedIds.add(item.id)
+                                },
+                                onCopyAgain = { onCopyAgain(item.content) },
+                                onTogglePin = { onTogglePin(item) },
+                                onDelete = { requestDeleteSingle(item) },
+                                modifier = if (motion.isActive) Modifier.animateItem() else Modifier
+                            )
+                        }
+                    }
+
+                    if (expiringSoonItems.isNotEmpty()) {
+                        item(key = "section_expiring_soon") {
+                            Text(
+                                text = "EXPIRING SOON",
+                                color = Color(0xFFD97706),
+                                fontFamily = InterFontFamily,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.6.sp,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                            )
+                        }
+                        items(expiringSoonItems, key = { "exp_${it.id}" }) { item ->
+                            ClipboardEntryRow(
+                                item = item,
+                                nowMillis = nowMillis,
                                 colors = colors,
                                 motion = motion,
                                 selectionMode = selectionMode,
@@ -434,7 +496,7 @@ fun ClipboardPanel(
                     if (recentItems.isNotEmpty()) {
                         item(key = "section_recent") {
                             Text(
-                                text = "RECENT",
+                                text = "RECENT COPIES",
                                 color = colors.secondaryText,
                                 fontFamily = InterFontFamily,
                                 fontSize = 10.5.sp,
@@ -446,6 +508,7 @@ fun ClipboardPanel(
                         items(recentItems, key = { "rec_${it.id}" }) { item ->
                             ClipboardEntryRow(
                                 item = item,
+                                nowMillis = nowMillis,
                                 colors = colors,
                                 motion = motion,
                                 selectionMode = selectionMode,
@@ -514,6 +577,7 @@ fun ClipboardPanel(
 @Composable
 private fun ClipboardEntryRow(
     item: ClipboardItemEntity,
+    nowMillis: Long,
     colors: IosKeyboardColors,
     motion: KeyboardMotionSpec,
     selectionMode: Boolean,
@@ -594,20 +658,39 @@ private fun ClipboardEntryRow(
                         }
                     }
                     if (item.contentType != "TEXT") {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colors.secondaryText.copy(alpha = 0.14f))
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = item.contentType,
+                                color = colors.secondaryText,
+                                fontFamily = InterFontFamily,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    if (!item.isPinned && item.expiresAtMillis > 0L) {
+                        val isSoon = ClipboardRetention.isExpiringSoon(item, nowMillis)
+                        val label = ClipboardRetention.formatRemaining(item, nowMillis)
                         Text(
-                            text = item.contentType,
-                            color = colors.secondaryText,
+                            text = label,
+                            color = if (isSoon) Color(0xFFD97706) else colors.secondaryText.copy(alpha = 0.85f),
                             fontFamily = InterFontFamily,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontSize = 9.5.sp,
+                            fontWeight = if (isSoon) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    } else {
+                        Text(
+                            text = formatRelativeClipTime(item.createdAt),
+                            color = colors.secondaryText.copy(alpha = 0.80f),
+                            fontFamily = InterFontFamily,
+                            fontSize = 10.sp
                         )
                     }
-                    Text(
-                        text = formatRelativeClipTime(item.createdAt),
-                        color = colors.secondaryText.copy(alpha = 0.80f),
-                        fontFamily = InterFontFamily,
-                        fontSize = 10.sp
-                    )
                 }
             }
 

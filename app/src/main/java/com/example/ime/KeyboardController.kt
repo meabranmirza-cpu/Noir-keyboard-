@@ -44,7 +44,11 @@ data class KeyboardUiState(
     val layoutMode: KeyboardLayoutMode = KeyboardLayoutMode.ALPHA,
     val shiftState: ShiftState = ShiftState.OFF,
     val banglaLayer: BanglaLayer = BanglaLayer.PRIMARY,
-    val suggestions: List<String> = listOf("I", "The", "How"),
+    val suggestions: List<String> = listOf("I", "The", "😊"),
+    val leftSuggestion: String = "I",
+    val middleSuggestion: String = "The",
+    val emojiSuggestions: List<String> = listOf("😊", "👍", "✨"),
+    val pasteSuggestion: ClipboardItemEntity? = null,
     val inlineHint: String? = null,
     val pendingAutoCorrection: String? = null,
     val undoCorrection: UndoCorrection? = null,
@@ -99,10 +103,13 @@ class KeyboardController(
     private var pendingCorrectionsStat = 0L
     private var pendingSnippetsStat = 0L
     private var lastStatsFlushMs = 0L
+    private var dismissedPasteContent: String? = null
+    private val predictionGeneration = java.util.concurrent.atomic.AtomicLong(0L)
 
     init {
         scope.launch {
             repository.ensureDefaultReplacements()
+            repository.purgeExpiredClipboard()
         }
         scope.launch {
             repository.settings.collect { settings ->
@@ -173,6 +180,7 @@ class KeyboardController(
             )
         }
         updateAutoCapitalization()
+        scope.launch { repository.purgeExpiredClipboard() }
         refreshSuggestions()
     }
 
@@ -497,10 +505,27 @@ class KeyboardController(
     }
 
     fun toggleClipboardPanel() {
+        scope.launch { repository.purgeExpiredClipboard() }
         _uiState.update {
             val next = if (it.layoutMode == KeyboardLayoutMode.CLIPBOARD) KeyboardLayoutMode.ALPHA else KeyboardLayoutMode.CLIPBOARD
             it.copy(layoutMode = next, showLanguageMenu = false)
         }
+    }
+
+    fun onPasteSuggestionClick(item: ClipboardItemEntity) {
+        if (_uiState.value.editorContext.isPasswordOrSensitive) return
+        onClipboardItemPaste(item)
+        dismissedPasteContent = item.content
+        _uiState.update { it.copy(pasteSuggestion = null) }
+    }
+
+    fun onDismissPasteSuggestion() {
+        dismissedPasteContent = _uiState.value.pasteSuggestion?.content
+        _uiState.update { it.copy(pasteSuggestion = null) }
+    }
+
+    fun purgeExpiredClipboard() {
+        scope.launch { repository.purgeExpiredClipboard() }
     }
 
     fun toggleTextEditPanel() {
@@ -708,8 +733,33 @@ class KeyboardController(
         val state = _uiState.value
         if (!state.settings.clipboardHistoryEnabled) return
         if (state.editorContext.isPasswordOrSensitive) return
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || trimmed.length > 8000) return
         scope.launch {
-            repository.recordClipboardText(text, state.settings.clipboardMaxItems)
+            repository.purgeExpiredClipboard()
+            val added = repository.recordClipboardText(
+                rawText = trimmed,
+                maxItems = state.settings.clipboardMaxItems,
+                retentionHours = state.settings.clipboardRetentionHours,
+                allowRefreshTimestampIfDuplicate = false
+            )
+            val now = System.currentTimeMillis()
+            val matching = _uiState.value.clipboardItems.firstOrNull { it.content == trimmed }
+            if ((added || (matching != null && !com.example.data.ClipboardRetention.isExpired(matching, now))) &&
+                trimmed != dismissedPasteContent
+            ) {
+                val previewItem = matching ?: ClipboardItemEntity(
+                    content = trimmed,
+                    isPinned = false,
+                    createdAt = now,
+                    lastUsedAt = now,
+                    contentType = KeyflowRepository.classifyClipboardContent(trimmed),
+                    expiresAtMillis = com.example.data.ClipboardRetention.expiresAtFor(now, state.settings.clipboardRetentionHours)
+                )
+                _uiState.update { cur ->
+                    if (cur.editorContext.isPasswordOrSensitive) cur else cur.copy(pasteSuggestion = previewItem)
+                }
+            }
         }
     }
 
@@ -1010,52 +1060,72 @@ class KeyboardController(
             _uiState.update {
                 it.copy(
                     suggestions = emptyList(),
+                    leftSuggestion = "",
+                    middleSuggestion = "",
+                    emojiSuggestions = emptyList(),
                     pendingAutoCorrection = null,
                     currentWord = "",
                     duplicateWord = null,
-                    inlineHint = null
+                    inlineHint = null,
+                    pasteSuggestion = if (it.editorContext.isPasswordOrSensitive) null else it.pasteSuggestion
                 )
             }
             return
         }
-        val before = preloadedBefore ?: inputConnectionProvider()?.getTextBeforeCursor(96, 0)?.toString().orEmpty()
+        val before = preloadedBefore ?: inputConnectionProvider()?.getTextBeforeCursor(128, 0)?.toString().orEmpty()
         val currentWord = extractWordFrom(before)
         val previousWord = extractPreviousWordFrom(before, currentWord)
         val previousTwoWords = extractPreviousTwoWordsFrom(before, currentWord)
+        val gen = predictionGeneration.incrementAndGet()
+        val snapSettings = state.settings
+        val snapContext = state.editorContext
+        val snapPersonal = personalWords
+        val snapReplacements = replacements
+        val snapLearned = learnedWords
+        val snapPatterns = personalPatterns
 
-        val duplicate = if (!state.editorContext.isPasswordOrSensitive && state.settings.duplicateWordDetectionEnabled) {
-            SmartPunctuation.detectDuplicateWord(before, enabled = true)
-        } else null
+        scope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            val duplicate = if (!snapContext.isPasswordOrSensitive && snapSettings.duplicateWordDetectionEnabled) {
+                SmartPunctuation.detectDuplicateWord(before, enabled = true)
+            } else null
 
-        val result = predictionEngine.predict(
-            language = state.settings.activeLanguage,
-            currentWord = currentWord,
-            previousWord = previousWord,
-            personalWords = personalWords,
-            replacements = replacements,
-            learnedWords = learnedWords,
-            enableAutoCorrect = state.settings.autoCorrectionEnabled && state.editorContext.allowAutoCorrect,
-            enableEmojiSuggestion = state.settings.emojiSuggestionsEnabled,
-            previousTwoWords = previousTwoWords,
-            writingContext = state.editorContext.writingContext,
-            personalPatterns = personalPatterns
-        )
-
-        val candidateHint = result.suggestions.firstOrNull {
-            it.lowercase().startsWith(currentWord.lowercase()) && !it.equals(currentWord, ignoreCase = true)
-        }
-        val inlineHint = if (state.settings.inlinePredictionsEnabled && currentWord.length >= 2) {
-            candidateHint
-        } else null
-
-        _uiState.update {
-            it.copy(
-                suggestions = result.suggestions,
-                pendingAutoCorrection = result.autoCorrection,
+            val result = predictionEngine.predict(
+                language = snapSettings.activeLanguage,
                 currentWord = currentWord,
-                duplicateWord = duplicate,
-                inlineHint = inlineHint
+                previousWord = previousWord,
+                personalWords = snapPersonal,
+                replacements = snapReplacements,
+                learnedWords = snapLearned,
+                enableAutoCorrect = snapSettings.autoCorrectionEnabled && snapContext.allowAutoCorrect,
+                enableEmojiSuggestion = snapSettings.emojiSuggestionsEnabled,
+                previousTwoWords = previousTwoWords,
+                writingContext = snapContext.writingContext,
+                personalPatterns = snapPatterns,
+                sentenceBeforeCursor = before
             )
+
+            // Discard stale prediction if a newer keystroke arrived while computing
+            if (predictionGeneration.get() != gen) return@launch
+
+            val candidateHint = listOf(result.leftSuggestion, result.middleSuggestion).firstOrNull {
+                it.isNotBlank() && it.lowercase().startsWith(currentWord.lowercase()) && !it.equals(currentWord, ignoreCase = true)
+            }
+            val inlineHint = if (snapSettings.inlinePredictionsEnabled && currentWord.length >= 2) {
+                candidateHint
+            } else null
+
+            _uiState.update {
+                if (predictionGeneration.get() != gen) it else it.copy(
+                    suggestions = result.suggestions,
+                    leftSuggestion = result.leftSuggestion,
+                    middleSuggestion = result.middleSuggestion,
+                    emojiSuggestions = result.emojiSuggestions,
+                    pendingAutoCorrection = result.autoCorrection,
+                    currentWord = currentWord,
+                    duplicateWord = duplicate,
+                    inlineHint = inlineHint
+                )
+            }
         }
     }
 

@@ -11,17 +11,22 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -30,6 +35,7 @@ import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Smartphone
@@ -38,11 +44,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -50,8 +60,12 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import com.example.data.ClipboardItemEntity
 import com.example.data.KeyboardLanguage
 import com.example.data.KeyboardLayoutMode
 import com.example.ime.UndoCorrection
@@ -59,12 +73,17 @@ import com.example.ime.VoiceState
 import com.example.ui.theme.BanglaFontFamily
 import com.example.ui.theme.InterFontFamily
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CandidateBar(
     colors: IosKeyboardColors,
     glass: GlassMaterialSpec,
     motion: KeyboardMotionSpec,
     suggestions: List<String>,
+    leftSuggestion: String = "",
+    middleSuggestion: String = "",
+    emojiSuggestions: List<String> = emptyList(),
+    pasteSuggestion: ClipboardItemEntity? = null,
     currentWord: String = "",
     duplicateWord: String? = null,
     inlineHint: String?,
@@ -79,6 +98,8 @@ fun CandidateBar(
     isPasswordField: Boolean,
     isCursorDragActive: Boolean,
     onSuggestionClick: (String) -> Unit,
+    onPasteSuggestionClick: (ClipboardItemEntity) -> Unit = {},
+    onDismissPasteSuggestion: () -> Unit = {},
     onRemoveDuplicateClick: () -> Unit = {},
     onUndoClick: () -> Unit,
     onEmojiClick: () -> Unit,
@@ -90,11 +111,29 @@ fun CandidateBar(
     onSettingsClick: () -> Unit
 ) {
     val barFont = if (language == KeyboardLanguage.BANGLA) BanglaFontFamily else InterFontFamily
+    var showEmojiAlts by remember { mutableStateOf(false) }
+
+    // Resolve the strict 3-slot model:
+    // Slot 0 (Left): Correct Word Sense
+    // Slot 1 (Middle): Personal Writing Style / Banglish / Natural Alternative
+    // Slot 2 (Right): Strictly emoji-only Emoji Sense
+    val resolvedLeft = leftSuggestion.ifBlank { suggestions.getOrNull(0).orEmpty() }
+    val resolvedMiddle = middleSuggestion.ifBlank {
+        suggestions.getOrNull(1)?.takeUnless { it.isEmojiLike() }.orEmpty()
+    }
+    val resolvedEmojis = remember(emojiSuggestions, suggestions) {
+        val explicit = emojiSuggestions.filter { it.isNotBlank() && it.isEmojiLike() }.distinct().take(3)
+        if (explicit.isNotEmpty()) explicit
+        else suggestions.filter { it.isNotBlank() && it.isEmojiLike() }.distinct().take(3)
+    }
+    val primaryEmoji = resolvedEmojis.firstOrNull().orEmpty()
+    val hasSmartSlots = resolvedLeft.isNotBlank() || resolvedMiddle.isNotBlank() || primaryEmoji.isNotBlank()
+    val showPasteChip = pasteSuggestion != null && !isPasswordField && layoutMode == KeyboardLayoutMode.ALPHA
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(46.dp)
             .clipToBounds()
             .background(colors.candidateBarBg),
         contentAlignment = Alignment.Center
@@ -105,7 +144,7 @@ fun CandidateBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
-                        .liquidGlassCard(glass, RoundedCornerShape(14.dp), elevation = 2.dp)
+                        .liquidGlassCard(glass, RoundedCornerShape(16.dp), elevation = 2.dp)
                         .padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
                     Text(
@@ -188,7 +227,7 @@ fun CandidateBar(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .liquidGlassCard(glass, RoundedCornerShape(10.dp), elevation = 1.dp)
+                            .liquidGlassCard(glass, RoundedCornerShape(14.dp), elevation = 1.dp)
                             .clickable(onClick = onUndoClick)
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                             .testTag("undo_autocorrect_button")
@@ -230,7 +269,7 @@ fun CandidateBar(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .background(colors.chipBg)
                             .clickable(onClick = onRemoveDuplicateClick)
                             .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -256,66 +295,280 @@ fun CandidateBar(
                 }
             }
 
-            suggestions.isNotEmpty() && layoutMode == KeyboardLayoutMode.ALPHA -> {
-                AnimatedContent(
-                    targetState = suggestions,
-                    transitionSpec = {
-                        if (!motion.isActive || motion.isLightweight) {
-                            fadeIn(motion.suggestionTween()) togetherWith fadeOut(motion.suggestionTween())
-                        } else {
-                            (fadeIn(motion.suggestionTween()) +
-                                slideInHorizontally(motion.suggestionTween()) { it / 14 })
-                                .togetherWith(
-                                    fadeOut(motion.suggestionTween()) +
-                                        slideOutHorizontally(motion.suggestionTween()) { -it / 18 }
-                                )
-                        }
-                    },
-                    label = "candidate_bar"
-                ) { list ->
-                    Row(
+            (hasSmartSlots || showPasteChip) && layoutMode == KeyboardLayoutMode.ALPHA -> {
+                val barKey = Triple(resolvedLeft, resolvedMiddle, resolvedEmojis)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight()
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    // Strict 3-part suggestion capsule (always keeps Left / Middle / Right Emoji slots visible)
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .weight(1f)
                             .fillMaxHeight()
-                            .padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(
+                                if (glass.isDark) Color.White.copy(alpha = 0.055f)
+                                else Color.White.copy(alpha = 0.54f)
+                            )
+                            .border(
+                                width = 0.6.dp,
+                                color = if (glass.isDark) Color.White.copy(alpha = 0.12f)
+                                else Color.White.copy(alpha = 0.72f),
+                                shape = RoundedCornerShape(18.dp)
+                            )
                     ) {
-                        list.take(3).forEachIndexed { index, suggestion ->
-                            if (index > 0) {
+                        AnimatedContent(
+                            targetState = barKey,
+                            transitionSpec = {
+                                if (!motion.isActive || motion.isLightweight) {
+                                    fadeIn(motion.suggestionTween()) togetherWith fadeOut(motion.suggestionTween())
+                                } else {
+                                    (fadeIn(motion.suggestionTween()) +
+                                        slideInHorizontally(motion.suggestionTween()) { it / 16 })
+                                        .togetherWith(
+                                            fadeOut(motion.suggestionTween()) +
+                                                slideOutHorizontally(motion.suggestionTween()) { -it / 20 }
+                                        )
+                                }
+                            },
+                            label = "candidate_bar"
+                        ) { (left, middle, emojis) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .fillMaxHeight()
+                                    .padding(horizontal = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                // Slot 0 (Left): Correct Word Sense
+                                val leftDisplay = if (
+                                    currentWord.isNotEmpty() &&
+                                    left == currentWord &&
+                                    !left.startsWith("“")
+                                ) "“$left”" else left
+                                val isLeftInline = inlineHint != null && left == inlineHint && left.isNotBlank()
                                 Box(
                                     modifier = Modifier
-                                        .width(1.dp)
-                                        .height(24.dp)
+                                        .weight(1.15f)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable(enabled = left.isNotBlank()) { onSuggestionClick(left) }
+                                        .padding(horizontal = 5.dp)
+                                        .testTag("suggestion_slot_0")
+                                        .semantics {
+                                            role = Role.Button
+                                            contentDescription = if (left.isNotBlank()) "Word fix suggestion $left" else "No word correction"
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = leftDisplay,
+                                        color = if (isLeftInline) colors.accent else colors.keyText,
+                                        fontFamily = barFont,
+                                        fontSize = if (showPasteChip) 14.sp else 15.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .width(0.8.dp)
+                                        .height(20.dp)
                                         .background(colors.candidateDivider)
                                 )
+
+                                // Slot 1 (Middle): Personal Writing Style / Banglish Sense
+                                val isMidInline = inlineHint != null && middle == inlineHint && middle.isNotBlank()
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1.15f)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable(enabled = middle.isNotBlank()) { onSuggestionClick(middle) }
+                                        .padding(horizontal = 5.dp)
+                                        .testTag("suggestion_slot_1")
+                                        .semantics {
+                                            role = Role.Button
+                                            contentDescription = if (middle.isNotBlank()) "Writing style suggestion $middle" else "No style suggestion"
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = middle,
+                                        color = if (isMidInline) colors.accent else colors.keyText.copy(alpha = 0.90f),
+                                        fontFamily = barFont,
+                                        fontSize = if (showPasteChip) 13.5.sp else 15.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .width(0.8.dp)
+                                        .height(20.dp)
+                                        .background(colors.candidateDivider)
+                                )
+
+                                // Slot 2 (Right): Strictly Emoji-Only Emoji Sense (long-press for up to 3 alternates)
+                                val topEmoji = emojis.firstOrNull().orEmpty()
+                                Box(
+                                    modifier = Modifier
+                                        .weight(0.72f)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .combinedClickable(
+                                            enabled = topEmoji.isNotBlank(),
+                                            onClick = { onSuggestionClick(topEmoji) },
+                                            onLongClick = {
+                                                if (emojis.size > 1) showEmojiAlts = true
+                                            }
+                                        )
+                                        .testTag("suggestion_slot_2")
+                                        .semantics {
+                                            role = Role.Button
+                                            contentDescription = if (topEmoji.isNotBlank()) "Emoji suggestion $topEmoji" else "No emoji suggestion"
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (topEmoji.isNotBlank()) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            Text(
+                                                text = topEmoji,
+                                                fontSize = if (showPasteChip) 18.sp else 20.sp,
+                                                maxLines = 1
+                                            )
+                                            if (emojis.size > 1) {
+                                                Spacer(modifier = Modifier.width(2.dp))
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(4.dp)
+                                                        .clip(CircleShape)
+                                                        .background(colors.secondaryText.copy(alpha = 0.55f))
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (showEmojiAlts && emojis.size > 1) {
+                                        Popup(
+                                            alignment = Alignment.TopCenter,
+                                            offset = IntOffset(0, -110),
+                                            onDismissRequest = { showEmojiAlts = false },
+                                            properties = PopupProperties(focusable = true)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .liquidGlassCard(glass, RoundedCornerShape(18.dp), elevation = 10.dp)
+                                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                emojis.forEachIndexed { idx, emoji ->
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .minimumInteractiveComponentSize()
+                                                            .size(38.dp)
+                                                            .clip(RoundedCornerShape(12.dp))
+                                                            .clickable {
+                                                                showEmojiAlts = false
+                                                                onSuggestionClick(emoji)
+                                                            }
+                                                            .testTag("emoji_alt_$idx"),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Text(text = emoji, fontSize = 21.sp)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                            val isQuoted = index == 0 &&
-                                currentWord.isNotEmpty() &&
-                                suggestion == currentWord &&
-                                !suggestion.startsWith("“")
-                            val displayText = if (isQuoted) "“$suggestion”" else suggestion
-                            val isInlineMatch = inlineHint != null && suggestion == inlineHint && (index == 0 || index == 1)
-                            Box(
+                        }
+                    }
+
+                    // Compact Smart Clipboard Paste chip alongside the 3 slots (never replaces them)
+                    if (showPasteChip && pasteSuggestion != null) {
+                        val preview = remember(pasteSuggestion.content) {
+                            val singleLine = pasteSuggestion.content
+                                .replace('\n', ' ')
+                                .replace(Regex("\\s+"), " ")
+                                .trim()
+                            if (singleLine.length > 10) singleLine.take(9) + "…" else singleLine
+                        }
+                        Row(
+                            modifier = Modifier
+                                .height(34.dp)
+                                .widthIn(max = 122.dp)
+                                .clip(RoundedCornerShape(17.dp))
+                                .background(colors.accent.copy(alpha = if (glass.isDark) 0.24f else 0.14f))
+                                .border(
+                                    width = 0.7.dp,
+                                    color = colors.accent.copy(alpha = 0.42f),
+                                    shape = RoundedCornerShape(17.dp)
+                                )
+                                .padding(start = 8.dp, end = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .weight(1f, fill = false)
                                     .fillMaxHeight()
-                                    .clickable { onSuggestionClick(suggestion) }
-                                    .padding(horizontal = 6.dp)
-                                    .testTag("suggestion_slot_$index")
+                                    .clickable { onPasteSuggestionClick(pasteSuggestion) }
+                                    .testTag("smart_paste_chip")
                                     .semantics {
                                         role = Role.Button
-                                        contentDescription = "Suggestion $suggestion"
+                                        contentDescription = "Paste copied text $preview"
                                     },
-                                contentAlignment = Alignment.Center
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ContentPaste,
+                                    contentDescription = null,
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(13.dp)
+                                )
                                 Text(
-                                    text = displayText,
-                                    color = if (isInlineMatch) colors.accent else colors.keyText,
-                                    fontFamily = barFont,
-                                    fontSize = 17.sp,
+                                    text = preview,
+                                    color = colors.accent,
+                                    fontFamily = InterFontFamily,
+                                    fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onDismissPasteSuggestion)
+                                    .testTag("smart_paste_dismiss")
+                                    .semantics {
+                                        role = Role.Button
+                                        contentDescription = "Dismiss paste suggestion"
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = null,
+                                    tint = colors.accent.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(13.dp)
                                 )
                             }
                         }
@@ -407,6 +660,20 @@ fun CandidateBar(
             }
         }
     }
+}
+
+private fun String.isEmojiLike(): Boolean {
+    if (isBlank()) return false
+    var hasEmojiChar = false
+    for (ch in this) {
+        val type = Character.getType(ch)
+        if (ch.isSurrogate() || type == Character.OTHER_SYMBOL.toInt()) {
+            hasEmojiChar = true
+        } else if (ch != '\uFE0F' && ch != '\u200D' && ch != '\uFE0E') {
+            return false
+        }
+    }
+    return hasEmojiChar
 }
 
 @Composable

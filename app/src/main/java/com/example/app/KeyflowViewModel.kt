@@ -67,6 +67,7 @@ class KeyflowViewModel(application: Application) : AndroidViewModel(application)
     init {
         viewModelScope.launch {
             repo.ensureDefaultReplacements()
+            repo.purgeExpiredClipboard()
         }
         refreshImeStatus()
     }
@@ -226,6 +227,14 @@ class KeyflowViewModel(application: Application) : AndroidViewModel(application)
         repo.updateClipboardMaxItems(max)
     }
 
+    fun setClipboardRetentionHours(hours: Int) = viewModelScope.launch {
+        repo.updateClipboardRetentionHours(hours)
+    }
+
+    fun purgeExpiredClipboard() = viewModelScope.launch {
+        repo.purgeExpiredClipboard()
+    }
+
     fun addPersonalWord(word: String, lang: KeyboardLanguage) = viewModelScope.launch {
         repo.addPersonalWord(word, lang.code)
     }
@@ -243,15 +252,22 @@ class KeyflowViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleClipboardPin(item: ClipboardItemEntity) = viewModelScope.launch {
-        repo.toggleClipboardPin(item.id, item.isPinned)
+        repo.toggleClipboardPin(item.id, item.isPinned, settings.value.clipboardRetentionHours)
     }
 
     fun setClipboardPinnedBatch(ids: List<Int>, pinned: Boolean) = viewModelScope.launch {
-        repo.setClipboardPinnedBatch(ids, pinned)
+        repo.setClipboardPinnedBatch(ids, pinned, settings.value.clipboardRetentionHours)
     }
 
     fun importClipboardText(text: String) = viewModelScope.launch {
-        repo.recordClipboardText(text, settings.value.clipboardMaxItems)
+        val s = settings.value
+        if (!s.clipboardHistoryEnabled) return@launch
+        repo.recordClipboardText(
+            rawText = text,
+            maxItems = s.clipboardMaxItems,
+            retentionHours = s.clipboardRetentionHours,
+            allowRefreshTimestampIfDuplicate = false
+        )
     }
 
     fun deleteClipboardItem(id: Int) = viewModelScope.launch {

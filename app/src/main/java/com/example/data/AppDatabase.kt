@@ -44,7 +44,8 @@ data class ClipboardItemEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val lastUsedAt: Long = System.currentTimeMillis(),
     val contentType: String = "TEXT",
-    val pinnedAt: Long = 0L
+    val pinnedAt: Long = 0L,
+    val expiresAtMillis: Long = 0L
 )
 
 @Entity(
@@ -89,7 +90,7 @@ data class UserPatternEntity(
         LearnedWordEntity::class,
         UserPatternEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -145,6 +146,26 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Non-destructive migration from v2 to v3.
+         * Adds expiresAtMillis for configurable unpinned retention (default 3 hours).
+         * Pinned items strictly get expiresAtMillis = 0 (never expire).
+         */
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE clipboard_items ADD COLUMN expiresAtMillis INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "UPDATE clipboard_items SET expiresAtMillis = createdAt + 10800000 " +
+                        "WHERE isPinned = 0 AND expiresAtMillis = 0"
+                )
+                db.execSQL(
+                    "UPDATE clipboard_items SET expiresAtMillis = 0 WHERE isPinned = 1"
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -152,7 +173,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "keyflow_local.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

@@ -311,4 +311,68 @@ class KeyflowPreviewUiTest {
         assertEquals("the ", controller.textValue.text)
         assertEquals(null, controller.duplicateWord)
     }
+
+    @Test
+    fun smartPasteChipPastesAndDismissesWithoutHidingThreeSlots() {
+        val controller = PreviewEditorController()
+        val now = System.currentTimeMillis()
+        val clip = com.example.data.ClipboardItemEntity(
+            id = 42,
+            content = "hello@noir.app",
+            createdAt = now,
+            contentType = "EMAIL",
+            expiresAtMillis = now + 3L * 3600L * 1000L
+        )
+        controller.setDetectedClipboardPreview(clip)
+        composeRule.setContent {
+            val settings = KeyboardSettings()
+            LaunchedEffect(settings) { controller.syncConfig(settings) }
+            KeyflowTheme {
+                KeyboardSurface(
+                    state = controller.toUiState(settings, listOf(clip)),
+                    onKeyPress = controller::onKeyPress,
+                    onAlternateSelected = controller::onAlternateSelected,
+                    onSuggestionSelected = controller::onSuggestionSelected,
+                    onPasteSuggestionClick = controller::onClipboardPaste,
+                    onDismissPasteSuggestion = controller::onDismissPasteSuggestion,
+                    onUndoCorrection = controller::onUndoAutoCorrection,
+                    onEmojiSelected = controller::onEmojiSelected,
+                    onToggleEmoji = controller::toggleEmoji,
+                    onToggleClipboard = controller::toggleClipboard,
+                    onCloseOverlay = controller::closeOverlay,
+                    onClipboardPaste = controller::onClipboardPaste,
+                    onClipboardPin = {},
+                    onClipboardDelete = {},
+                    onClipboardClear = {},
+                    onVoiceClick = {},
+                    onToggleOneHanded = {},
+                    onSetOneHanded = {},
+                    onOpenSettings = {},
+                    onSwitchLanguageLongPress = {},
+                    onSpaceDragStart = {},
+                    onSpaceDragDelta = {},
+                    onSpaceDragEnd = {},
+                    applyNavigationBarInsets = false
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // All 3 strict suggestion slots remain present alongside the Smart Paste chip
+        composeRule.onNodeWithTag("suggestion_slot_0").assertExists()
+        composeRule.onNodeWithTag("suggestion_slot_1").assertExists()
+        composeRule.onNodeWithTag("suggestion_slot_2").assertExists()
+        composeRule.onNodeWithTag("smart_paste_chip").assertExists().performClick()
+        composeRule.waitForIdle()
+        assertEquals("hello@noir.app", controller.textValue.text)
+        composeRule.onNodeWithTag("smart_paste_chip").assertDoesNotExist()
+
+        // Dismiss removes the chip cleanly without inserting text
+        controller.setDetectedClipboardPreview(clip)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("smart_paste_dismiss").assertExists().performClick()
+        composeRule.waitForIdle()
+        assertEquals("hello@noir.app", controller.textValue.text)
+        composeRule.onNodeWithTag("smart_paste_chip").assertDoesNotExist()
+    }
 }

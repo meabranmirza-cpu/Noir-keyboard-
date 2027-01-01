@@ -144,9 +144,9 @@ enum class AnimationMode(
     val shortLabel: String,
     val description: String
 ) {
-    ANIMATION_BOOST("Animation Boost", "Boost", "Maximum rich spring choreography across every key, popup, and panel"),
-    BALANCED("Balanced", "Balanced", "Smooth polished motion tuned for everyday responsiveness"),
-    LIGHTWEIGHT("Lightweight", "Light", "Minimal ultra-snappy transitions for maximum speed"),
+    ANIMATION_BOOST("Visual Mode", "Visual", "Richer Liquid Glass reflections, fluid spring choreography, and enhanced transitions"),
+    BALANCED("Balanced Mode", "Balanced", "Smooth polished animations and glass depth tuned for everyday responsiveness"),
+    LIGHTWEIGHT("Performance Mode", "Perf", "Maximum typing responsiveness with lightweight transitions and lower GPU overhead"),
     REDUCE_MOTION("Reduce Motion", "Off", "Disable nonessential animations for accessibility")
 }
 
@@ -214,6 +214,7 @@ data class KeyboardSettings(
     val emojiSuggestionsEnabled: Boolean = true,
     val clipboardHistoryEnabled: Boolean = true,
     val clipboardMaxItems: Int = 20,
+    val clipboardRetentionHours: Int = 3,
     val voiceTypingEnabled: Boolean = true,
     val showToolbar: Boolean = true,
     val recentEmojis: List<String> = listOf("😀", "😂", "❤️", "👍", "🙏", "🎉", "🔥", "✨", "😊", "🥰", "👏", "🤝"),
@@ -238,3 +239,48 @@ data class EditorContext(
     val allowPersonalizedLearning: Boolean = true,
     val writingContext: WritingContextKey = WritingContextKey.GENERAL
 )
+
+object ClipboardRetention {
+    val allowedHours: List<Int> = listOf(1, 2, 3, 6, 12, 24)
+    const val DEFAULT_HOURS: Int = 3
+    const val EXPIRING_SOON_THRESHOLD_MS: Long = 30L * 60L * 1000L
+
+    fun normalizeHours(hours: Int): Int {
+        return if (hours in allowedHours) hours else DEFAULT_HOURS
+    }
+
+    fun expiresAtFor(capturedAtMs: Long, retentionHours: Int): Long {
+        return capturedAtMs + normalizeHours(retentionHours) * 3_600_000L
+    }
+
+    fun remainingMillis(item: ClipboardItemEntity, now: Long): Long {
+        if (item.isPinned || item.expiresAtMillis <= 0L) return Long.MAX_VALUE
+        val raw = item.expiresAtMillis - now
+        return raw.coerceAtLeast(0L)
+    }
+
+    fun isExpired(item: ClipboardItemEntity, now: Long): Boolean {
+        if (item.isPinned || item.expiresAtMillis <= 0L) return false
+        return now >= item.expiresAtMillis
+    }
+
+    fun isExpiringSoon(item: ClipboardItemEntity, now: Long): Boolean {
+        if (item.isPinned || item.expiresAtMillis <= 0L) return false
+        val rem = item.expiresAtMillis - now
+        return rem in 1L..EXPIRING_SOON_THRESHOLD_MS
+    }
+
+    fun formatRemaining(item: ClipboardItemEntity, now: Long): String {
+        if (item.isPinned || item.expiresAtMillis <= 0L) return "Permanent"
+        val rem = (item.expiresAtMillis - now).coerceAtLeast(0L)
+        if (rem == 0L) return "Expired"
+        val totalMinutes = (rem + 59_999L) / 60_000L
+        val hours = totalMinutes / 60L
+        val minutes = totalMinutes % 60L
+        return when {
+            hours > 0L && minutes > 0L -> "${hours}h ${minutes}m left"
+            hours > 0L -> "${hours}h left"
+            else -> "${minutes.coerceAtLeast(1L)}m left"
+        }
+    }
+}

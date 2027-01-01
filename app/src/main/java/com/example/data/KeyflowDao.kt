@@ -47,16 +47,23 @@ interface KeyflowDao {
     suspend fun insertClipboardIgnore(entry: ClipboardItemEntity): Long
 
     @Query(
-        "UPDATE clipboard_items SET createdAt = :now, lastUsedAt = :now, contentType = :contentType " +
+        "UPDATE clipboard_items SET createdAt = :now, lastUsedAt = :now, contentType = :contentType, " +
+            "expiresAtMillis = CASE WHEN isPinned = 1 THEN 0 ELSE :expiresAtMillis END " +
             "WHERE content = :content"
     )
-    suspend fun touchClipboardItemPreservePin(content: String, contentType: String, now: Long)
+    suspend fun touchClipboardItemPreservePin(
+        content: String,
+        contentType: String,
+        now: Long,
+        expiresAtMillis: Long
+    )
 
     @Transaction
     suspend fun upsertClipboardPreservePin(
         content: String,
         contentType: String,
         now: Long,
+        expiresAtMillis: Long,
         keepUnpinnedCount: Int
     ) {
         val insertedId = insertClipboardIgnore(
@@ -66,25 +73,41 @@ interface KeyflowDao {
                 createdAt = now,
                 lastUsedAt = now,
                 contentType = contentType,
-                pinnedAt = 0L
+                pinnedAt = 0L,
+                expiresAtMillis = expiresAtMillis
             )
         )
         if (insertedId == -1L) {
-            // Existing item (may be pinned!) — update timestamp only, NEVER reset isPinned or pinnedAt
-            touchClipboardItemPreservePin(content, contentType, now)
+            // Existing item (may be pinned!) — NEVER reset isPinned or pinnedAt; pinned items stay expiresAtMillis = 0
+            touchClipboardItemPreservePin(content, contentType, now, expiresAtMillis)
         }
-        // Only trim unpinned items — pinned rows are strictly immune
+        // Purge expired unpinned items and enforce cap (pinned rows are strictly immune)
+        deleteExpiredClipboardItems(now)
         trimClipboardItems(keepUnpinnedCount)
     }
 
     @Query("UPDATE clipboard_items SET lastUsedAt = :now WHERE id = :id")
     suspend fun markClipboardUsed(id: Int, now: Long)
 
-    @Query("UPDATE clipboard_items SET isPinned = :pinned, pinnedAt = :pinnedAt WHERE id = :id")
-    suspend fun setClipboardPinned(id: Int, pinned: Boolean, pinnedAt: Long)
+    @Query(
+        "UPDATE clipboard_items SET isPinned = :pinned, pinnedAt = :pinnedAt, " +
+            "expiresAtMillis = :expiresAtMillis WHERE id = :id"
+    )
+    suspend fun setClipboardPinned(id: Int, pinned: Boolean, pinnedAt: Long, expiresAtMillis: Long)
 
-    @Query("UPDATE clipboard_items SET isPinned = :pinned, pinnedAt = :pinnedAt WHERE id IN (:ids)")
-    suspend fun setClipboardPinnedBatch(ids: List<Int>, pinned: Boolean, pinnedAt: Long)
+    @Query(
+        "UPDATE clipboard_items SET isPinned = :pinned, pinnedAt = :pinnedAt, " +
+            "expiresAtMillis = :expiresAtMillis WHERE id IN (:ids)"
+    )
+    suspend fun setClipboardPinnedBatch(
+        ids: List<Int>,
+        pinned: Boolean,
+        pinnedAt: Long,
+        expiresAtMillis: Long
+    )
+
+    @Query("DELETE FROM clipboard_items WHERE isPinned = 0 AND expiresAtMillis > 0 AND expiresAtMillis <= :now")
+    suspend fun deleteExpiredClipboardItems(now: Long): Int
 
     @Query("DELETE FROM clipboard_items WHERE id = :id")
     suspend fun deleteClipboardItemById(id: Int)

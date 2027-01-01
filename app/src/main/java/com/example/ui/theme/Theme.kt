@@ -26,7 +26,7 @@ private val DarkColorScheme = darkColorScheme(
     surfaceVariant = IosSecondaryFillDark,
     onSurfaceVariant = IosSecondaryLabelDark,
     outline = IosSeparatorDark,
-    outlineVariant = Color(0xFF2C2C2E)
+    outlineVariant = Color(0xFF2C2E34)
 )
 
 private val LightColorScheme = lightColorScheme(
@@ -45,14 +45,14 @@ private val LightColorScheme = lightColorScheme(
     surfaceVariant = IosSecondaryFillLight,
     onSurfaceVariant = IosSecondaryLabelLight,
     outline = IosSeparatorLight,
-    outlineVariant = Color(0xFFE5E5EA)
+    outlineVariant = Color(0xFFE3E3DF)
 )
 
 val KeyflowShapes = Shapes(
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(22.dp)
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(28.dp)
 )
 
 @Composable

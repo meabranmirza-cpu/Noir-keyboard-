@@ -78,6 +78,7 @@ class KeyboardPreferences(private val context: Context) {
         val EMOJI_SUGGESTIONS = booleanPreferencesKey("emoji_suggestions")
         val CLIPBOARD_ENABLED = booleanPreferencesKey("clipboard_enabled")
         val CLIPBOARD_MAX_ITEMS = intPreferencesKey("clipboard_max_items")
+        val CLIPBOARD_RETENTION_HOURS = intPreferencesKey("clipboard_retention_hours")
         val VOICE_TYPING = booleanPreferencesKey("voice_typing")
         val SHOW_TOOLBAR = booleanPreferencesKey("show_toolbar")
         val RECENT_EMOJIS = stringPreferencesKey("recent_emojis")
@@ -199,6 +200,9 @@ class KeyboardPreferences(private val context: Context) {
                 emojiSuggestionsEnabled = prefs[Keys.EMOJI_SUGGESTIONS] ?: true,
                 clipboardHistoryEnabled = prefs[Keys.CLIPBOARD_ENABLED] ?: true,
                 clipboardMaxItems = (prefs[Keys.CLIPBOARD_MAX_ITEMS] ?: 20).coerceIn(5, 50),
+                clipboardRetentionHours = ClipboardRetention.normalizeHours(
+                    prefs[Keys.CLIPBOARD_RETENTION_HOURS] ?: ClipboardRetention.DEFAULT_HOURS
+                ),
                 voiceTypingEnabled = prefs[Keys.VOICE_TYPING] ?: true,
                 showToolbar = prefs[Keys.SHOW_TOOLBAR] ?: true,
                 recentEmojis = recentEmojis,
@@ -451,6 +455,11 @@ class KeyboardPreferences(private val context: Context) {
 
     suspend fun updateClipboardMaxItems(maxItems: Int) {
         context.keyboardDataStore.edit { it[Keys.CLIPBOARD_MAX_ITEMS] = maxItems.coerceIn(5, 50) }
+    }
+
+    suspend fun updateClipboardRetentionHours(hours: Int) {
+        val safe = ClipboardRetention.normalizeHours(hours)
+        context.keyboardDataStore.edit { it[Keys.CLIPBOARD_RETENTION_HOURS] = safe }
     }
 
     suspend fun pushRecentEmoji(emoji: String) {

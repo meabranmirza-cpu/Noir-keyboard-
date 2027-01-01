@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -72,6 +73,7 @@ import com.example.app.components.IosGroupedCard
 import com.example.app.components.IosNavigationRow
 import com.example.app.components.IosRowDivider
 import com.example.app.components.IosSectionHeader
+import com.example.app.components.noirAmbientBackdrop
 import com.example.data.AnimationMode
 import com.example.data.ClipboardItemEntity
 import com.example.data.InputFieldType
@@ -84,6 +86,8 @@ import com.example.data.TextReplacementEntity
 import com.example.data.UserPatternEntity
 import com.example.ime.PreviewEditorController
 import com.example.ime.ui.KeyboardSurface
+import com.example.ime.ui.LocalGlassMaterial
+import com.example.ime.ui.liquidGlassCard
 import com.example.ui.theme.BanglaFontFamily
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.IosGreenLight
@@ -117,12 +121,14 @@ fun HomeScreen(
     onClipboardDelete: (ClipboardItemEntity) -> Unit = {},
     onClipboardDeleteBatch: (List<Int>) -> Unit = {},
     onClipboardClear: () -> Unit = {},
+    onClearExpiredClipboard: () -> Unit = {},
     onImportClipboardText: (String) -> Unit = {},
     onRefreshStatus: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
+    val glass = LocalGlassMaterial.current
     val previewController = remember { PreviewEditorController() }
 
     LaunchedEffect(settings, personalWords, replacements, personalPatterns) {
@@ -134,6 +140,11 @@ fun HomeScreen(
         )
     }
 
+    LaunchedEffect(clipboardItems, settings.clipboardHistoryEnabled, previewController.fieldType) {
+        val candidate = if (settings.clipboardHistoryEnabled) clipboardItems.firstOrNull { !it.isPinned } ?: clipboardItems.firstOrNull() else null
+        previewController.setDetectedClipboardPreview(candidate)
+    }
+
     var showEmbeddedPreview by remember { mutableStateOf(true) }
     var systemFieldText by remember { mutableStateOf("") }
     val isReady = imeStatus.isEnabled && imeStatus.isSelected
@@ -141,8 +152,9 @@ fun HomeScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(bottom = 28.dp)
+            .noirAmbientBackdrop()
+            .statusBarsPadding(),
+        contentPadding = PaddingValues(bottom = 104.dp)
     ) {
         item {
             Column(
@@ -257,12 +269,11 @@ fun HomeScreen(
             }
 
             AnimatedVisibility(visible = showEmbeddedPreview) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
+                        .liquidGlassCard(glass, RoundedCornerShape(22.dp), elevation = 10.dp)
                 ) {
                     Column {
                         // Field type chips
@@ -369,6 +380,8 @@ fun HomeScreen(
                             onAlternateSelected = previewController::onAlternateSelected,
                             onSwipeTrailCompleted = previewController::onSwipeTrailCompleted,
                             onSuggestionSelected = previewController::onSuggestionSelected,
+                            onPasteSuggestionClick = previewController::onClipboardPaste,
+                            onDismissPasteSuggestion = previewController::onDismissPasteSuggestion,
                             onRemoveDuplicateWord = previewController::onRemoveDuplicateWord,
                             onUndoCorrection = previewController::onUndoAutoCorrection,
                             onEmojiSelected = { emoji ->
@@ -394,6 +407,7 @@ fun HomeScreen(
                             onClipboardDelete = onClipboardDelete,
                             onClipboardDeleteBatch = onClipboardDeleteBatch,
                             onClipboardClear = onClipboardClear,
+                            onClearExpiredClipboard = onClearExpiredClipboard,
                             onClipboardCopyAgain = { text -> clipboardManager.setText(AnnotatedString(text)) },
                             onImportSystemClipboard = {
                                 val text = clipboardManager.getText()?.text.orEmpty()
@@ -430,7 +444,7 @@ fun HomeScreen(
                             onSpaceDragEnd = previewController::onSpaceDragEnd,
                             onBackspaceSwipeDeleteWord = previewController::onBackspaceSwipeDeleteWord,
                             applyNavigationBarInsets = false,
-                            modifier = Modifier.clip(RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp))
+                            modifier = Modifier.clip(RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp))
                         )
                     }
                 }
@@ -440,12 +454,11 @@ fun HomeScreen(
         // Real System Input Field Test
         item {
             IosSectionHeader("Test System Keyboard")
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surface,
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
+                    .liquidGlassCard(glass, RoundedCornerShape(20.dp), elevation = 6.dp)
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(

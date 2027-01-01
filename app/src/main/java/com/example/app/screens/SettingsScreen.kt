@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -62,14 +63,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.R
+import com.example.app.components.IosGlassDialog
 import com.example.app.components.IosGroupedCard
 import com.example.app.components.IosNavigationRow
 import com.example.app.components.IosRowDivider
+import com.example.app.components.IosSearchField
 import com.example.app.components.IosSectionFooter
 import com.example.app.components.IosSectionHeader
 import com.example.app.components.IosSegmentedPicker
 import com.example.app.components.IosSliderRow
 import com.example.app.components.IosToggleRow
+import com.example.app.components.noirAmbientBackdrop
 import com.example.data.AnimationMode
 import com.example.data.KeyboardSettings
 import com.example.data.TabletLayoutMode
@@ -103,6 +107,9 @@ fun SettingsScreen(
     val context = LocalContext.current
     var showResetDialog by remember { mutableStateOf(false) }
     var showResetDictDialog by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    val q = searchQuery.trim().lowercase()
+    fun matches(vararg terms: String): Boolean = q.isEmpty() || terms.any { it.contains(q, ignoreCase = true) }
 
     var hasMicPermission by remember {
         mutableStateOf(
@@ -120,19 +127,28 @@ fun SettingsScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(bottom = 36.dp)
+            .noirAmbientBackdrop()
+            .statusBarsPadding(),
+        contentPadding = PaddingValues(bottom = 104.dp)
     ) {
         item {
             Text(
                 text = "Settings",
                 style = MaterialTheme.typography.displaySmall,
                 color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 10.dp)
+            )
+            IosSearchField(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                placeholder = "Search settings…",
+                tag = "settings_search_input",
+                modifier = Modifier.padding(bottom = 6.dp)
             )
         }
 
         // A. General
+        if (matches("general", "language", "bangla", "english", "theme", "liquid", "glass", "appearance", "layout", "height", "size", "one-handed", "tablet", "floating", "split")) {
         item {
             IosSectionHeader("General")
             IosGroupedCard {
@@ -197,8 +213,10 @@ fun SettingsScreen(
             }
             IosSectionFooter("Floating (draggable & pinch-to-resize) and Split layouts activate automatically on tablet-width screens.")
         }
+        }
 
         // B. Typing
+        if (matches("typing", "swipe", "quickpath", "auto", "correct", "predictive", "suggestion", "inline", "capital", "caps", "double", "period", "punctuation", "long-press", "password", "number", "row", "backspace", "delete", "pair", "bracket", "duplicate")) {
         item {
             IosSectionHeader("Typing")
             IosGroupedCard {
@@ -316,8 +334,10 @@ fun SettingsScreen(
                 )
             }
         }
+        }
 
         // C. Feedback & Motion
+        if (matches("feedback", "motion", "sound", "volume", "haptic", "vibrat", "special", "preview", "toolbar", "animation", "visual", "balanced", "performance", "reduce", "intensity")) {
         item {
             IosSectionHeader("Feedback & Motion")
             IosGroupedCard {
@@ -412,8 +432,10 @@ fun SettingsScreen(
                 )
             }
         }
+        }
 
         // D. Emoji, Clipboard & Dictation
+        if (matches("emoji", "skin", "recent", "clipboard", "paste", "history", "retention", "expire", "voice", "dictation", "mic", "speech")) {
         item {
             IosSectionHeader("Emoji, Clipboard & Dictation")
             IosGroupedCard {
@@ -475,8 +497,10 @@ fun SettingsScreen(
                 )
             }
         }
+        }
 
         // E. Personalization
+        if (matches("personal", "dictionary", "word", "replacement", "shortcut", "snippet", "learn", "stats", "typing stats", "keystroke")) {
         item {
             IosSectionHeader("Personalization")
             IosGroupedCard {
@@ -571,8 +595,10 @@ fun SettingsScreen(
             }
             IosSectionFooter("Counts stay strictly on this device and are never recorded in password, PIN, or visible-password fields.")
         }
+        }
 
         // F. Accessibility
+        if (matches("accessibility", "reduce", "motion", "transparency", "contrast", "talkback")) {
         item {
             IosSectionHeader("Accessibility")
             IosGroupedCard {
@@ -605,8 +631,10 @@ fun SettingsScreen(
             }
             IosSectionFooter("All keys include TalkBack roles and clear accessibility labels.")
         }
+        }
 
         // G. About & Privacy
+        if (matches("about", "version", "noir", "privacy", "permission", "internet", "offline", "reset", "local")) {
         item {
             IosSectionHeader("About & Privacy")
             IosGroupedCard {
@@ -664,36 +692,37 @@ fun SettingsScreen(
             }
             IosSectionFooter("NOIR Keyboard has no INTERNET permission and never transmits typed text, passwords, or clipboard data.")
         }
+        }
     }
 
     if (showResetDialog) {
-        AlertDialog(
+        IosGlassDialog(
             onDismissRequest = { showResetDialog = false },
-            title = { Text("Reset Preferences?") },
-            text = { Text("Restores Liquid Glass, appearance, height, feedback, and typing toggles to defaults. Your personal dictionary stays intact.") },
-            confirmButton = {
-                TextButton(onClick = { onResetPreferences(); showResetDialog = false }) {
-                    Text("Reset", color = MaterialTheme.colorScheme.error)
-                }
+            title = "Reset Preferences?",
+            body = {
+                Text("Restores Liquid Glass, appearance, height, feedback, and typing toggles to defaults. Your personal dictionary stays intact.")
             },
-            dismissButton = {
-                TextButton(onClick = { showResetDialog = false }) { Text("Cancel") }
+            confirmText = "Reset",
+            isDestructive = true,
+            onConfirm = {
+                onResetPreferences()
+                showResetDialog = false
             }
         )
     }
 
     if (showResetDictDialog) {
-        AlertDialog(
+        IosGlassDialog(
             onDismissRequest = { showResetDictDialog = false },
-            title = { Text("Reset Learned Dictionary?") },
-            text = { Text("Clears locally learned word frequencies. Manually added Personal Dictionary entries are preserved.") },
-            confirmButton = {
-                TextButton(onClick = { onResetDictionary(); showResetDictDialog = false }) {
-                    Text("Clear", color = MaterialTheme.colorScheme.error)
-                }
+            title = "Reset Learned Dictionary?",
+            body = {
+                Text("Clears locally learned word frequencies. Manually added Personal Dictionary entries are preserved.")
             },
-            dismissButton = {
-                TextButton(onClick = { showResetDictDialog = false }) { Text("Cancel") }
+            confirmText = "Clear",
+            isDestructive = true,
+            onConfirm = {
+                onResetDictionary()
+                showResetDictDialog = false
             }
         )
     }
