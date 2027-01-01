@@ -218,12 +218,32 @@ data class KeyboardMotionSpec(
     }
 
     companion object {
-        fun from(settings: KeyboardSettings): KeyboardMotionSpec {
+        fun from(
+            settings: KeyboardSettings,
+            performanceTier: com.example.ime.PerformanceTier = com.example.ime.PerformanceTier.NORMAL
+        ): KeyboardMotionSpec {
             val effectiveReduce = settings.reduceMotion || settings.animationMode == AnimationMode.REDUCE_MOTION
+            val baseMode = if (effectiveReduce) AnimationMode.REDUCE_MOTION else settings.animationMode
+            val adaptedMode = when (performanceTier) {
+                com.example.ime.PerformanceTier.NORMAL -> baseMode
+                com.example.ime.PerformanceTier.CONSERVATIVE -> when (baseMode) {
+                    AnimationMode.ANIMATION_BOOST -> AnimationMode.BALANCED
+                    else -> baseMode
+                }
+                com.example.ime.PerformanceTier.CRITICAL -> when (baseMode) {
+                    AnimationMode.ANIMATION_BOOST, AnimationMode.BALANCED -> AnimationMode.LIGHTWEIGHT
+                    else -> baseMode
+                }
+            }
+            val adaptedIntensity = when (performanceTier) {
+                com.example.ime.PerformanceTier.NORMAL -> settings.animationIntensity
+                com.example.ime.PerformanceTier.CONSERVATIVE -> settings.animationIntensity * 0.78f
+                com.example.ime.PerformanceTier.CRITICAL -> settings.animationIntensity * 0.45f
+            }.coerceIn(0f, 1f)
             return KeyboardMotionSpec(
-                mode = if (effectiveReduce) AnimationMode.REDUCE_MOTION else settings.animationMode,
+                mode = adaptedMode,
                 reduceMotion = effectiveReduce,
-                intensity = settings.animationIntensity.coerceIn(0f, 1f)
+                intensity = adaptedIntensity
             )
         }
     }

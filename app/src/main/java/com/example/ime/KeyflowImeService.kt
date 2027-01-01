@@ -42,6 +42,7 @@ class KeyflowImeService : InputMethodService(),
     override val savedStateRegistry: SavedStateRegistry get() = savedStateRegistryController.savedStateRegistry
 
     private lateinit var controller: KeyboardController
+    private lateinit var perfMonitor: AdaptivePerformanceMonitor
     private var clipboardManager: ClipboardManager? = null
     private var rootComposeView: ComposeView? = null
 
@@ -69,6 +70,9 @@ class KeyflowImeService : InputMethodService(),
             onSwitchSystemIme = { showSystemInputMethodPicker() },
             onOpenSettings = { launchSettingsActivity() }
         )
+
+        perfMonitor = AdaptivePerformanceMonitor(applicationContext).apply { start() }
+        controller.setPerformanceTier(perfMonitor.tier.value)
 
         clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         runCatching { clipboardManager?.addPrimaryClipChangedListener(clipListener) }
@@ -131,7 +135,12 @@ class KeyflowImeService : InputMethodService(),
                     onDismissPasteSuggestion = controller::onDismissPasteSuggestion,
                     onUndoCorrection = controller::onUndoAutoCorrection,
                     onEmojiSelected = controller::onEmojiSelected,
+                    onEmojiComboSelected = controller::onEmojiComboSelected,
                     onToggleFavoriteEmoji = controller::toggleFavoriteEmoji,
+                    onSetPreferredSkinTone = controller::setPreferredSkinTone,
+                    onRecordEmojiSearch = controller::recordEmojiSearch,
+                    onClearEmojiSearches = controller::clearEmojiSearches,
+                    onClearRecentEmojis = controller::clearRecentEmojis,
                     onToggleEmoji = controller::toggleEmojiPanel,
                     onToggleClipboard = controller::toggleClipboardPanel,
                     onToggleTextEdit = controller::toggleTextEditPanel,
@@ -187,6 +196,8 @@ class KeyflowImeService : InputMethodService(),
 
     override fun onWindowShown() {
         super.onWindowShown()
+        perfMonitor.refresh()
+        controller.setPerformanceTier(perfMonitor.tier.value)
         controller.purgeExpiredClipboard()
         importPrimaryClipNow()
     }
@@ -212,6 +223,7 @@ class KeyflowImeService : InputMethodService(),
     override fun onWindowHidden() {
         super.onWindowHidden()
         moveToLifecycleState(Lifecycle.State.STARTED)
+        controller.pauseBackgroundWork()
         controller.onFinishInput()
     }
 
@@ -222,6 +234,7 @@ class KeyflowImeService : InputMethodService(),
 
     override fun onDestroy() {
         runCatching { clipboardManager?.removePrimaryClipChangedListener(clipListener) }
+        runCatching { perfMonitor.stop() }
         controller.release()
         rootComposeView = null
         moveToLifecycleState(Lifecycle.State.DESTROYED)

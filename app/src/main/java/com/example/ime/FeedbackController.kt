@@ -45,7 +45,8 @@ class FeedbackController(context: Context) {
         hapticStrength: Float,
         sound: KeySound = KeySound.STANDARD,
         soundVolume: Float = 0.45f,
-        specialKeyFeedback: Boolean = true
+        specialKeyFeedback: Boolean = true,
+        hapticCategory: HapticCategory? = null
     ) {
         val now = SystemClock.elapsedRealtime()
         val isSpecial = sound != KeySound.STANDARD
@@ -86,6 +87,7 @@ class FeedbackController(context: Context) {
             if (systemHapticsEnabled && now - lastHapticMs >= MIN_HAPTIC_GAP_MS) {
                 lastHapticMs = now
                 val strengthMultiplier = when {
+                    hapticCategory != null -> hapticCategory.strengthMultiplier
                     !specialKeyFeedback || !isSpecial -> 1.0f
                     sound == KeySound.RETURN -> 1.32f
                     sound == KeySound.DELETE -> 1.24f
@@ -94,6 +96,7 @@ class FeedbackController(context: Context) {
                     else -> 1.15f
                 }
                 val durationMs = when {
+                    hapticCategory != null -> hapticCategory.durationMs
                     !specialKeyFeedback || !isSpecial -> 8L
                     sound == KeySound.RETURN -> 14L
                     sound == KeySound.DELETE -> 12L

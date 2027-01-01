@@ -48,6 +48,7 @@ data class KeyboardUiState(
     val leftSuggestion: String = "I",
     val middleSuggestion: String = "The",
     val emojiSuggestions: List<String> = listOf("😊", "👍", "✨"),
+    val suggestedEmojiCombos: List<String> = EmojiSenseEngine.defaultCombinations.take(8),
     val pasteSuggestion: ClipboardItemEntity? = null,
     val inlineHint: String? = null,
     val pendingAutoCorrection: String? = null,
@@ -59,7 +60,8 @@ data class KeyboardUiState(
     val voiceState: VoiceState = VoiceState.Idle,
     val isCursorDragActive: Boolean = false,
     val isSelectingText: Boolean = false,
-    val showLanguageMenu: Boolean = false
+    val showLanguageMenu: Boolean = false,
+    val performanceTier: PerformanceTier = PerformanceTier.NORMAL
 )
 
 class KeyboardController(
@@ -255,6 +257,14 @@ class KeyboardController(
             }
         }
 
+        val hapticCat = when (key.type) {
+            KeyType.BACKSPACE -> HapticCategory.BACKSPACE
+            KeyType.SPACE -> HapticCategory.SPACEBAR
+            KeyType.EMOJI -> HapticCategory.EMOJI
+            KeyType.RETURN, KeyType.SHIFT, KeyType.BANGLA_LAYER_SWITCH,
+            KeyType.MODE_SWITCH, KeyType.GLOBE, KeyType.MIC -> HapticCategory.TOOLBAR
+            else -> HapticCategory.KEYPRESS
+        }
         val soundType = when (key.type) {
             KeyType.BACKSPACE -> FeedbackController.KeySound.DELETE
             KeyType.SPACE -> FeedbackController.KeySound.SPACE
@@ -267,11 +277,12 @@ class KeyboardController(
         feedback.playKeyFeedback(
             view = rootViewProvider(),
             soundEnabled = state.settings.soundEnabled,
-            hapticsEnabled = state.settings.hapticsEnabled,
+            hapticsEnabled = hapticCat.isEnabledIn(state.settings),
             hapticStrength = state.settings.hapticStrength,
             sound = soundType,
             soundVolume = state.settings.soundVolume,
-            specialKeyFeedback = state.settings.specialKeyFeedback
+            specialKeyFeedback = state.settings.specialKeyFeedback,
+            hapticCategory = hapticCat
         )
     }
 
@@ -330,11 +341,12 @@ class KeyboardController(
         feedback.playKeyFeedback(
             view = rootViewProvider(),
             soundEnabled = state.settings.soundEnabled,
-            hapticsEnabled = state.settings.hapticsEnabled,
+            hapticsEnabled = HapticCategory.LONG_PRESS.isEnabledIn(state.settings),
             hapticStrength = state.settings.hapticStrength,
             sound = FeedbackController.KeySound.SPECIAL,
             soundVolume = state.settings.soundVolume,
-            specialKeyFeedback = state.settings.specialKeyFeedback
+            specialKeyFeedback = state.settings.specialKeyFeedback,
+            hapticCategory = HapticCategory.LONG_PRESS
         )
         if (state.settings.activeLanguage == KeyboardLanguage.BANGLA &&
             state.layoutMode == KeyboardLayoutMode.ALPHA
@@ -479,11 +491,63 @@ class KeyboardController(
         feedback.playKeyFeedback(
             view = rootViewProvider(),
             soundEnabled = state.settings.soundEnabled,
-            hapticsEnabled = state.settings.hapticsEnabled,
-            hapticStrength = state.settings.hapticStrength
+            hapticsEnabled = HapticCategory.EMOJI.isEnabledIn(state.settings),
+            hapticStrength = state.settings.hapticStrength,
+            sound = FeedbackController.KeySound.SPECIAL,
+            soundVolume = state.settings.soundVolume,
+            specialKeyFeedback = state.settings.specialKeyFeedback,
+            hapticCategory = HapticCategory.EMOJI
         )
         commitDirectText(emoji)
-        scope.launch { repository.pushRecentEmoji(emoji) }
+        if (!state.editorContext.isPasswordOrSensitive) {
+            scope.launch { repository.pushRecentEmoji(emoji) }
+        }
+    }
+
+    fun onEmojiComboSelected(combo: String) {
+        val state = _uiState.value
+        lastSwipedWordLength = 0
+        feedback.playKeyFeedback(
+            view = rootViewProvider(),
+            soundEnabled = state.settings.soundEnabled,
+            hapticsEnabled = HapticCategory.EMOJI.isEnabledIn(state.settings),
+            hapticStrength = state.settings.hapticStrength,
+            sound = FeedbackController.KeySound.SPECIAL,
+            soundVolume = state.settings.soundVolume,
+            specialKeyFeedback = state.settings.specialKeyFeedback,
+            hapticCategory = HapticCategory.EMOJI
+        )
+        commitDirectText(combo)
+        if (!state.editorContext.isPasswordOrSensitive) {
+            scope.launch { repository.recordEmojiCombo(combo) }
+        }
+    }
+
+    fun setPreferredSkinTone(suffix: String) {
+        scope.launch { repository.setPreferredSkinTone(suffix) }
+    }
+
+    fun recordEmojiSearch(query: String) {
+        if (!_uiState.value.editorContext.isPasswordOrSensitive) {
+            scope.launch { repository.pushEmojiSearch(query) }
+        }
+    }
+
+    fun clearEmojiSearches() {
+        scope.launch { repository.clearEmojiSearches() }
+    }
+
+    fun clearRecentEmojis() {
+        scope.launch { repository.clearRecentEmojis() }
+    }
+
+    fun setPerformanceTier(tier: PerformanceTier) {
+        _uiState.update { if (it.performanceTier == tier) it else it.copy(performanceTier = tier) }
+    }
+
+    fun pauseBackgroundWork() {
+        predictionGeneration.incrementAndGet()
+        flushStatsIfNeeded(force = true)
     }
 
     fun toggleFavoriteEmoji(emoji: String) {
@@ -605,11 +669,12 @@ class KeyboardController(
         feedback.playKeyFeedback(
             view = rootViewProvider(),
             soundEnabled = state.settings.soundEnabled,
-            hapticsEnabled = state.settings.hapticsEnabled,
+            hapticsEnabled = HapticCategory.BACKSPACE.isEnabledIn(state.settings),
             hapticStrength = state.settings.hapticStrength,
             sound = FeedbackController.KeySound.DELETE,
             soundVolume = state.settings.soundVolume,
-            specialKeyFeedback = state.settings.specialKeyFeedback
+            specialKeyFeedback = state.settings.specialKeyFeedback,
+            hapticCategory = HapticCategory.BACKSPACE
         )
         _uiState.update { it.copy(undoCorrection = null, duplicateWord = null) }
         refreshSuggestions(before.dropLast(delLen))
@@ -705,6 +770,14 @@ class KeyboardController(
 
     fun onSpaceDragStart() {
         cursorDragRemainder = 0f
+        val state = _uiState.value
+        feedback.playKeyFeedback(
+            view = rootViewProvider(),
+            soundEnabled = false,
+            hapticsEnabled = HapticCategory.SPACEBAR.isEnabledIn(state.settings),
+            hapticStrength = state.settings.hapticStrength * 0.72f,
+            hapticCategory = HapticCategory.SPACEBAR
+        )
         _uiState.update { it.copy(isCursorDragActive = true) }
     }
 
@@ -1104,6 +1177,13 @@ class KeyboardController(
                 sentenceBeforeCursor = before
             )
 
+            val combos = EmojiSenseEngine.suggestCombinations(
+                sentenceBeforeCursor = before,
+                currentWord = currentWord,
+                learnedCombos = snapSettings.frequentCombos(8),
+                isBanglaContext = snapSettings.activeLanguage == KeyboardLanguage.BANGLA
+            )
+
             // Discard stale prediction if a newer keystroke arrived while computing
             if (predictionGeneration.get() != gen) return@launch
 
@@ -1120,6 +1200,7 @@ class KeyboardController(
                     leftSuggestion = result.leftSuggestion,
                     middleSuggestion = result.middleSuggestion,
                     emojiSuggestions = result.emojiSuggestions,
+                    suggestedEmojiCombos = combos,
                     pendingAutoCorrection = result.autoCorrection,
                     currentWord = currentWord,
                     duplicateWord = duplicate,

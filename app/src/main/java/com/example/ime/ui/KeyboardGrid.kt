@@ -135,6 +135,7 @@ fun KeyboardGrid(
     backspaceSwipeDeleteEnabled: Boolean = true,
     keyHeight: Dp,
     rowSpacing: Dp,
+    keySpacingDp: Float = 5.5f,
     isIndentedSecondRow: Boolean,
     indentedRowIndex: Int = if (isIndentedSecondRow) 1 else -1,
     isNumberPad: Boolean = false,
@@ -734,11 +735,12 @@ fun KeyboardGrid(
             verticalArrangement = Arrangement.spacedBy(rowSpacing)
         ) {
             rows.forEachIndexed { rowIndex, row ->
+                val baseGap = keySpacingDp.coerceIn(3f, 9f)
                 val rowGap = when {
-                    isNumberPad -> 6.dp
-                    row.size >= 12 -> 3.dp
-                    row.size >= 11 -> 3.5.dp
-                    else -> 5.5.dp
+                    isNumberPad -> (baseGap + 0.5f).dp
+                    row.size >= 12 -> (baseGap * 0.55f).coerceAtLeast(2f).dp
+                    row.size >= 11 -> (baseGap * 0.65f).coerceAtLeast(2.5f).dp
+                    else -> baseGap.dp
                 }
                 Row(
                     modifier = Modifier

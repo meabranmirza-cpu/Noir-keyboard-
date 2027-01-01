@@ -93,7 +93,12 @@ fun KeyboardSurface(
     onRemoveDuplicateWord: () -> Unit = {},
     onUndoCorrection: () -> Unit,
     onEmojiSelected: (String) -> Unit,
+    onEmojiComboSelected: (String) -> Unit = onEmojiSelected,
     onToggleFavoriteEmoji: (String) -> Unit = {},
+    onSetPreferredSkinTone: (String) -> Unit = {},
+    onRecordEmojiSearch: (String) -> Unit = {},
+    onClearEmojiSearches: () -> Unit = {},
+    onClearRecentEmojis: () -> Unit = {},
     onToggleEmoji: () -> Unit,
     onToggleClipboard: () -> Unit,
     onToggleTextEdit: () -> Unit = {},
@@ -142,8 +147,13 @@ fun KeyboardSurface(
     val rawColors = remember(glass) {
         resolveKeyboardColors(glass)
     }
-    val motion = remember(state.settings.animationMode, state.settings.reduceMotion, state.settings.animationIntensity) {
-        KeyboardMotionSpec.from(state.settings)
+    val motion = remember(
+        state.settings.animationMode,
+        state.settings.reduceMotion,
+        state.settings.animationIntensity,
+        state.performanceTier
+    ) {
+        KeyboardMotionSpec.from(state.settings, state.performanceTier)
     }
     val colors = rememberAnimatedKeyboardColors(rawColors, motion)
 
@@ -158,7 +168,8 @@ fun KeyboardSurface(
     var floatScale by remember { mutableFloatStateOf(1f) }
 
     val baseKeyHeight = if (isLandscape) 38.dp else 46.dp
-    val keyHeight = (baseKeyHeight * state.settings.keyboardHeightScale.coerceIn(0.85f, 1.25f)) *
+    val keyHeight = (baseKeyHeight * state.settings.keyboardHeightScale.coerceIn(0.85f, 1.25f) *
+        state.settings.keySizeScale.coerceIn(0.88f, 1.15f)) *
         if (isFloating) floatScale.coerceIn(0.82f, 1.15f) else 1f
     val rowSpacing = if (isLandscape) 6.dp else 10.dp
     val panelHeight = (keyHeight * 4) + (rowSpacing * 3) + 12.dp
@@ -339,10 +350,21 @@ fun KeyboardSurface(
                                 recentEmojis = state.settings.recentEmojis,
                                 frequentEmojis = state.settings.frequentEmojis(),
                                 favoriteEmojis = state.settings.favoriteEmojis,
+                                suggestedCombos = state.suggestedEmojiCombos,
+                                recentSearches = state.settings.recentEmojiSearches,
+                                preferredSkinToneSuffix = state.settings.preferredSkinToneSuffix,
+                                emojiSizeScale = state.settings.emojiSizeScale,
+                                emojiDensityMode = state.settings.emojiDensityMode,
+                                emojiSpacingDp = state.settings.emojiSpacingDp,
                                 showSkinToneHints = state.settings.showSkinToneHints,
                                 panelHeight = panelHeight,
                                 onEmojiSelected = onEmojiSelected,
+                                onComboSelected = onEmojiComboSelected,
                                 onToggleFavorite = onToggleFavoriteEmoji,
+                                onPreferredSkinToneSelected = onSetPreferredSkinTone,
+                                onSearchCommitted = onRecordEmojiSearch,
+                                onClearSearches = onClearEmojiSearches,
+                                onClearRecentEmojis = onClearRecentEmojis,
                                 onBackspace = {
                                     onKeyPress(KeySpec("backspace", "", type = KeyType.BACKSPACE, isDarkKey = true))
                                 },
@@ -573,6 +595,7 @@ fun KeyboardSurface(
                                     backspaceSwipeDeleteEnabled = state.settings.backspaceSwipeDeleteEnabled,
                                     keyHeight = alphaKeyHeight,
                                     rowSpacing = alphaRowSpacing,
+                                    keySpacingDp = state.settings.keySpacingDp,
                                     isIndentedSecondRow = indentRowIdx == 1,
                                     indentedRowIndex = indentRowIdx,
                                     isSplitTablet = isSplit,

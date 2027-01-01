@@ -219,6 +219,30 @@ class KeyflowViewModel(application: Application) : AndroidViewModel(application)
         repo.clearRecentEmojis()
     }
 
+    fun clearEmojiPersonalization(includeFavorites: Boolean = false) = viewModelScope.launch {
+        repo.clearEmojiPersonalization(includeFavorites)
+    }
+
+    fun setEmojiDensityMode(mode: com.example.data.EmojiDensityMode) = viewModelScope.launch {
+        repo.updateEmojiDensityMode(mode)
+    }
+
+    fun setPreferredSkinTone(suffix: String) = viewModelScope.launch {
+        repo.setPreferredSkinTone(suffix)
+    }
+
+    fun recordEmojiSearch(query: String) = viewModelScope.launch {
+        repo.pushEmojiSearch(query)
+    }
+
+    fun clearEmojiSearches() = viewModelScope.launch {
+        repo.clearEmojiSearches()
+    }
+
+    fun recordEmojiCombo(combo: String) = viewModelScope.launch {
+        repo.recordEmojiCombo(combo)
+    }
+
     fun resetDictionary() = viewModelScope.launch {
         repo.clearLearnedWords()
     }

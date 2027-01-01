@@ -115,7 +115,12 @@ fun HomeScreen(
     onSetAnimationMode: (AnimationMode) -> Unit = {},
     onCycleThemePreset: () -> Unit = {},
     onRecordEmoji: (String) -> Unit = {},
+    onRecordEmojiCombo: (String) -> Unit = {},
     onToggleFavoriteEmoji: (String) -> Unit = {},
+    onSetPreferredSkinTone: (String) -> Unit = {},
+    onRecordEmojiSearch: (String) -> Unit = {},
+    onClearEmojiSearches: () -> Unit = {},
+    onClearRecentEmojis: () -> Unit = {},
     onClipboardPin: (ClipboardItemEntity) -> Unit = {},
     onClipboardPinBatch: (List<Int>, Boolean) -> Unit = { _, _ -> },
     onClipboardDelete: (ClipboardItemEntity) -> Unit = {},
@@ -388,7 +393,15 @@ fun HomeScreen(
                                 previewController.onEmojiSelected(emoji)
                                 onRecordEmoji(emoji)
                             },
+                            onEmojiComboSelected = { combo ->
+                                previewController.onEmojiSelected(combo)
+                                onRecordEmojiCombo(combo)
+                            },
                             onToggleFavoriteEmoji = onToggleFavoriteEmoji,
+                            onSetPreferredSkinTone = onSetPreferredSkinTone,
+                            onRecordEmojiSearch = onRecordEmojiSearch,
+                            onClearEmojiSearches = onClearEmojiSearches,
+                            onClearRecentEmojis = onClearRecentEmojis,
                             onToggleEmoji = previewController::toggleEmoji,
                             onToggleClipboard = previewController::toggleClipboard,
                             onToggleTextEdit = previewController::toggleTextEdit,

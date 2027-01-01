@@ -84,6 +84,20 @@ class KeyboardPreferences(private val context: Context) {
         val RECENT_EMOJIS = stringPreferencesKey("recent_emojis")
         val FAVORITE_EMOJIS = stringPreferencesKey("favorite_emojis")
         val EMOJI_USAGE_COUNTS = stringPreferencesKey("emoji_usage_counts")
+        val EMOJI_SIZE_SCALE = floatPreferencesKey("emoji_size_scale")
+        val EMOJI_DENSITY_MODE = stringPreferencesKey("emoji_density_mode")
+        val EMOJI_SPACING_DP = floatPreferencesKey("emoji_spacing_dp")
+        val PREFERRED_SKIN_TONE = stringPreferencesKey("preferred_skin_tone")
+        val RECENT_EMOJI_SEARCHES = stringPreferencesKey("recent_emoji_searches")
+        val EMOJI_COMBO_COUNTS = stringPreferencesKey("emoji_combo_counts")
+        val KEY_SIZE_SCALE = floatPreferencesKey("key_size_scale")
+        val KEY_SPACING_DP = floatPreferencesKey("key_spacing_dp")
+        val HAPTIC_KEYPRESS = booleanPreferencesKey("haptic_keypress")
+        val HAPTIC_LONG_PRESS = booleanPreferencesKey("haptic_long_press")
+        val HAPTIC_SPACEBAR = booleanPreferencesKey("haptic_spacebar")
+        val HAPTIC_BACKSPACE = booleanPreferencesKey("haptic_backspace")
+        val HAPTIC_EMOJI = booleanPreferencesKey("haptic_emoji")
+        val HAPTIC_TOOLBAR = booleanPreferencesKey("haptic_toolbar")
     }
 
     val settingsFlow: Flow<KeyboardSettings> = context.keyboardDataStore.data
@@ -132,6 +146,16 @@ class KeyboardPreferences(private val context: Context) {
                 ?: emptyList()
 
             val emojiUsageCounts = decodeEmojiCounts(prefs[Keys.EMOJI_USAGE_COUNTS].orEmpty())
+            val emojiComboCounts = decodeEmojiCounts(prefs[Keys.EMOJI_COMBO_COUNTS].orEmpty())
+            val recentEmojiSearches = prefs[Keys.RECENT_EMOJI_SEARCHES]
+                ?.split("\u001F")
+                ?.filter { it.isNotBlank() }
+                ?.distinct()
+                ?.take(8)
+                ?: emptyList()
+            val emojiDensity = prefs[Keys.EMOJI_DENSITY_MODE]
+                ?.let { runCatching { EmojiDensityMode.valueOf(it) }.getOrNull() }
+                ?: EmojiDensityMode.COMFORTABLE
 
             val themePreset = prefs[Keys.THEME_PRESET]
                 ?.let { runCatching { KeyboardThemePreset.valueOf(it) }.getOrNull() }
@@ -172,6 +196,12 @@ class KeyboardPreferences(private val context: Context) {
                 hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
                 hapticStrength = (prefs[Keys.HAPTIC_STRENGTH] ?: 0.5f).coerceIn(0.1f, 1.0f),
                 specialKeyFeedback = prefs[Keys.SPECIAL_KEY_FEEDBACK] ?: true,
+                hapticKeypress = prefs[Keys.HAPTIC_KEYPRESS] ?: true,
+                hapticLongPress = prefs[Keys.HAPTIC_LONG_PRESS] ?: true,
+                hapticSpacebar = prefs[Keys.HAPTIC_SPACEBAR] ?: true,
+                hapticBackspace = prefs[Keys.HAPTIC_BACKSPACE] ?: true,
+                hapticEmoji = prefs[Keys.HAPTIC_EMOJI] ?: true,
+                hapticToolbar = prefs[Keys.HAPTIC_TOOLBAR] ?: true,
                 autoCorrectionEnabled = prefs[Keys.AUTO_CORRECTION] ?: true,
                 autoCapitalizationEnabled = prefs[Keys.AUTO_CAP] ?: true,
                 capsLockEnabled = prefs[Keys.CAPS_LOCK] ?: true,
@@ -193,11 +223,19 @@ class KeyboardPreferences(private val context: Context) {
                 statsCorrectionsApplied = (prefs[Keys.STATS_CORRECTIONS] ?: 0L).coerceAtLeast(0L),
                 statsSnippetsExpanded = (prefs[Keys.STATS_SNIPPETS] ?: 0L).coerceAtLeast(0L),
                 keyboardHeightScale = (prefs[Keys.HEIGHT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.25f),
+                keySizeScale = (prefs[Keys.KEY_SIZE_SCALE] ?: 1.0f).coerceIn(0.88f, 1.15f),
+                keySpacingDp = (prefs[Keys.KEY_SPACING_DP] ?: 5.5f).coerceIn(3.0f, 9.0f),
                 oneHandedMode = oneHanded,
                 tabletLayoutMode = tabletMode,
                 showEmojiKey = prefs[Keys.SHOW_EMOJI_KEY] ?: true,
                 showSkinToneHints = prefs[Keys.SHOW_SKIN_TONE_HINTS] ?: true,
                 emojiSuggestionsEnabled = prefs[Keys.EMOJI_SUGGESTIONS] ?: true,
+                emojiSizeScale = (prefs[Keys.EMOJI_SIZE_SCALE] ?: 1.0f).coerceIn(0.85f, 1.25f),
+                emojiDensityMode = emojiDensity,
+                emojiSpacingDp = (prefs[Keys.EMOJI_SPACING_DP] ?: 4.0f).coerceIn(2.0f, 10.0f),
+                preferredSkinToneSuffix = prefs[Keys.PREFERRED_SKIN_TONE].orEmpty(),
+                recentEmojiSearches = recentEmojiSearches,
+                emojiComboCounts = emojiComboCounts,
                 clipboardHistoryEnabled = prefs[Keys.CLIPBOARD_ENABLED] ?: true,
                 clipboardMaxItems = (prefs[Keys.CLIPBOARD_MAX_ITEMS] ?: 20).coerceIn(5, 50),
                 clipboardRetentionHours = ClipboardRetention.normalizeHours(
@@ -371,6 +409,10 @@ class KeyboardPreferences(private val context: Context) {
                 "sound_volume" -> prefs[Keys.SOUND_VOLUME] = value.coerceIn(0.1f, 1.0f)
                 "haptic_strength" -> prefs[Keys.HAPTIC_STRENGTH] = value.coerceIn(0.1f, 1.0f)
                 "height_scale" -> prefs[Keys.HEIGHT_SCALE] = value.coerceIn(0.85f, 1.25f)
+                "key_size_scale" -> prefs[Keys.KEY_SIZE_SCALE] = value.coerceIn(0.88f, 1.15f)
+                "key_spacing_dp" -> prefs[Keys.KEY_SPACING_DP] = value.coerceIn(3.0f, 9.0f)
+                "emoji_size_scale" -> prefs[Keys.EMOJI_SIZE_SCALE] = value.coerceIn(0.85f, 1.25f)
+                "emoji_spacing_dp" -> prefs[Keys.EMOJI_SPACING_DP] = value.coerceIn(2.0f, 10.0f)
             }
         }
     }
@@ -425,6 +467,12 @@ class KeyboardPreferences(private val context: Context) {
                 "voice" -> prefs[Keys.VOICE_TYPING] = value
                 "toolbar" -> prefs[Keys.SHOW_TOOLBAR] = value
                 "special_key_feedback" -> prefs[Keys.SPECIAL_KEY_FEEDBACK] = value
+                "haptic_keypress" -> prefs[Keys.HAPTIC_KEYPRESS] = value
+                "haptic_long_press" -> prefs[Keys.HAPTIC_LONG_PRESS] = value
+                "haptic_spacebar" -> prefs[Keys.HAPTIC_SPACEBAR] = value
+                "haptic_backspace" -> prefs[Keys.HAPTIC_BACKSPACE] = value
+                "haptic_emoji" -> prefs[Keys.HAPTIC_EMOJI] = value
+                "haptic_toolbar" -> prefs[Keys.HAPTIC_TOOLBAR] = value
             }
         }
     }
@@ -501,6 +549,60 @@ class KeyboardPreferences(private val context: Context) {
         context.keyboardDataStore.edit { prefs ->
             prefs[Keys.RECENT_EMOJIS] = ""
             prefs[Keys.EMOJI_USAGE_COUNTS] = ""
+            prefs[Keys.EMOJI_COMBO_COUNTS] = ""
+            prefs[Keys.RECENT_EMOJI_SEARCHES] = ""
+        }
+    }
+
+    suspend fun clearEmojiPersonalization(includeFavorites: Boolean = false) {
+        context.keyboardDataStore.edit { prefs ->
+            prefs[Keys.RECENT_EMOJIS] = ""
+            prefs[Keys.EMOJI_USAGE_COUNTS] = ""
+            prefs[Keys.EMOJI_COMBO_COUNTS] = ""
+            prefs[Keys.RECENT_EMOJI_SEARCHES] = ""
+            prefs[Keys.PREFERRED_SKIN_TONE] = ""
+            if (includeFavorites) {
+                prefs[Keys.FAVORITE_EMOJIS] = ""
+            }
+        }
+    }
+
+    suspend fun updateEmojiDensityMode(mode: EmojiDensityMode) {
+        context.keyboardDataStore.edit { it[Keys.EMOJI_DENSITY_MODE] = mode.name }
+    }
+
+    suspend fun setPreferredSkinTone(suffix: String) {
+        context.keyboardDataStore.edit { it[Keys.PREFERRED_SKIN_TONE] = suffix }
+    }
+
+    suspend fun pushEmojiSearch(query: String) {
+        val cleaned = query.trim().take(32)
+        if (cleaned.length < 2) return
+        context.keyboardDataStore.edit { prefs ->
+            val current = prefs[Keys.RECENT_EMOJI_SEARCHES]
+                ?.split("\u001F")
+                ?.filter { it.isNotBlank() }
+                ?: emptyList()
+            val updated = (listOf(cleaned) + current.filterNot { it.equals(cleaned, ignoreCase = true) }).take(8)
+            prefs[Keys.RECENT_EMOJI_SEARCHES] = updated.joinToString("\u001F")
+        }
+    }
+
+    suspend fun clearEmojiSearches() {
+        context.keyboardDataStore.edit { it[Keys.RECENT_EMOJI_SEARCHES] = "" }
+    }
+
+    suspend fun recordEmojiCombo(combo: String) {
+        val cleaned = combo.trim()
+        if (cleaned.isEmpty()) return
+        context.keyboardDataStore.edit { prefs ->
+            val counts = decodeEmojiCounts(prefs[Keys.EMOJI_COMBO_COUNTS].orEmpty()).toMutableMap()
+            counts[cleaned] = (counts[cleaned] ?: 0) + 1
+            val trimmed = counts.entries
+                .sortedByDescending { it.value }
+                .take(24)
+                .associate { it.key to it.value }
+            prefs[Keys.EMOJI_COMBO_COUNTS] = encodeEmojiCounts(trimmed)
         }
     }
 

@@ -275,7 +275,12 @@ private fun KeyflowCompanionApp(
                         vm.applyThemePreset(next)
                     },
                     onRecordEmoji = vm::recordEmojiUsage,
+                    onRecordEmojiCombo = vm::recordEmojiCombo,
                     onToggleFavoriteEmoji = vm::toggleFavoriteEmoji,
+                    onSetPreferredSkinTone = vm::setPreferredSkinTone,
+                    onRecordEmojiSearch = vm::recordEmojiSearch,
+                    onClearEmojiSearches = vm::clearEmojiSearches,
+                    onClearRecentEmojis = vm::clearRecentEmojis,
                     onClipboardPin = vm::toggleClipboardPin,
                     onClipboardPinBatch = vm::setClipboardPinnedBatch,
                     onClipboardDelete = { vm.deleteClipboardItem(it.id) },
@@ -298,6 +303,8 @@ private fun KeyflowCompanionApp(
                     onSetHeightScale = vm::setHeightScale,
                     onSetTabletLayout = vm::setTabletLayoutMode,
                     onClearRecentEmojis = vm::clearRecentEmojis,
+                    onClearEmojiPersonalization = vm::clearEmojiPersonalization,
+                    onSetEmojiDensityMode = vm::setEmojiDensityMode,
                     onResetDictionary = vm::resetDictionary,
                     onNavigateLiquidGlass = {
                         previousTab = AppRoute.Settings

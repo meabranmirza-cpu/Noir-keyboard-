@@ -987,4 +987,102 @@ class KeyflowEngineUnitTest {
         )
         assertEquals("because", enCtx.leftSuggestion.lowercase())
     }
+
+    @Test
+    fun emojiMoodIntelligenceCoversAllSeventeenMoodsAndShifts() {
+        val cases = listOf(
+            "I am so happy today" to com.example.ime.EmojiMood.HAPPINESS,
+            "Feeling so sad right now" to com.example.ime.EmojiMood.SADNESS,
+            "I love you forever" to com.example.ime.EmojiMood.LOVE,
+            "I am furious about this" to com.example.ime.EmojiMood.ANGER,
+            "That joke was hilarious haha" to com.example.ime.EmojiMood.HUMOR,
+            "Yeah right, oh great" to com.example.ime.EmojiMood.SARCASM,
+            "That's amazing!" to com.example.ime.EmojiMood.EXCITEMENT,
+            "I am exhausted" to com.example.ime.EmojiMood.DISAPPOINTMENT,
+            "Omg I am shocked" to com.example.ime.EmojiMood.SURPRISE,
+            "I am scared of the dark" to com.example.ime.EmojiMood.FEAR,
+            "Thank you so much" to com.example.ime.EmojiMood.GRATITUDE,
+            "Never give up, you got this" to com.example.ime.EmojiMood.MOTIVATION,
+            "I feel so alone tonight" to com.example.ime.EmojiMood.LONELINESS,
+            "You are my best friend" to com.example.ime.EmojiMood.FRIENDSHIP,
+            "Happy birthday!" to com.example.ime.EmojiMood.CELEBRATION,
+            "Finally done, time to relax" to com.example.ime.EmojiMood.RELAXATION,
+            "I have no idea what happened" to com.example.ime.EmojiMood.CONFUSION
+        )
+        cases.forEach { (text, expected) ->
+            val detected = com.example.ime.EmojiSenseEngine.detectMood(text)
+            assertEquals("Expected $expected for '$text'", expected, detected)
+        }
+        assertEquals(com.example.ime.EmojiMood.SADNESS, com.example.ime.EmojiSenseEngine.detectMood("I am not happy"))
+        assertEquals(listOf("😩", "🥱", "😴"), com.example.ime.EmojiSenseEngine.suggest("I am exhausted", "", false))
+        assertEquals(listOf("😮‍💨", "🎉", "😌"), com.example.ime.EmojiSenseEngine.suggest("Finally done", "", false))
+        assertEquals(listOf("🤩", "✨", "🔥"), com.example.ime.EmojiSenseEngine.suggest("That's amazing", "", false))
+    }
+
+    @Test
+    fun emojiCombinationsSearchAutocompleteInfoAndSkinToneMemoryWork() {
+        val missCombos = com.example.ime.EmojiSenseEngine.suggestCombinations("I miss you", learnedCombos = listOf("☕✨"))
+        assertTrue(missCombos.contains("🥺❤️"))
+        assertTrue(missCombos.contains("☕✨"))
+
+        val bdayCombos = com.example.ime.EmojiSenseEngine.suggestCombinations("happy birthday")
+        assertTrue(bdayCombos.contains("🎂🎉"))
+
+        // Banglish synonym search
+        val banglishLove = com.example.ime.EmojiCatalog.search("bhalobasha")
+        assertTrue(banglishLove.any { it.emoji == "❤️" })
+
+        // Typo-tolerant fallback search
+        val typoHappy = com.example.ime.EmojiCatalog.search("happpy")
+        assertTrue("Expected typo-tolerant search for 'happpy' to return smiling/happy emojis", typoHappy.isNotEmpty())
+
+        // Autocomplete combines recent searches & prefix matches
+        val ac = com.example.ime.EmojiCatalog.autocompleteQueries("lo", listOf("lovely"))
+        assertTrue(ac.firstOrNull() == "lovely")
+        assertTrue(ac.contains("love"))
+
+        // EmojiInfo metadata
+        val heart = com.example.ime.EmojiCatalog.itemFor("❤️")
+        val info = com.example.ime.EmojiCatalog.infoFor(heart)
+        assertTrue(info.name.isNotBlank())
+        assertTrue(info.meaning.isNotBlank())
+        assertTrue(info.keywords.isNotEmpty())
+
+        // Preferred skin tone application
+        val wave = com.example.ime.EmojiCatalog.itemFor("👋")
+        assertTrue(wave.skinTones.isNotEmpty())
+        val medLight = "\uD83C\uDFFC"
+        val applied = com.example.ime.EmojiCatalog.applyPreferredSkinTone(wave, medLight)
+        assertTrue("Expected preferred tone modifier to be applied", applied.contains(medLight))
+        assertEquals(wave.emoji, com.example.ime.EmojiCatalog.applyPreferredSkinTone(wave, ""))
+    }
+
+    @Test
+    fun adaptivePerformanceTierDowngradesMotionAndHapticsRespectCategoryToggles() {
+        val boostSettings = com.example.data.KeyboardSettings(
+            animationMode = com.example.data.AnimationMode.ANIMATION_BOOST,
+            animationIntensity = 1.0f
+        )
+        val normal = com.example.ime.ui.KeyboardMotionSpec.from(boostSettings, com.example.ime.PerformanceTier.NORMAL)
+        val conservative = com.example.ime.ui.KeyboardMotionSpec.from(boostSettings, com.example.ime.PerformanceTier.CONSERVATIVE)
+        val critical = com.example.ime.ui.KeyboardMotionSpec.from(boostSettings, com.example.ime.PerformanceTier.CRITICAL)
+
+        assertEquals(com.example.data.AnimationMode.ANIMATION_BOOST, normal.effectiveMode)
+        assertEquals(com.example.data.AnimationMode.BALANCED, conservative.effectiveMode)
+        assertEquals(com.example.data.AnimationMode.LIGHTWEIGHT, critical.effectiveMode)
+        assertTrue(critical.layoutSwitchDurationMs < normal.layoutSwitchDurationMs)
+
+        val customHaptics = com.example.data.KeyboardSettings(
+            hapticsEnabled = true,
+            hapticKeypress = true,
+            hapticEmoji = false,
+            hapticBackspace = true
+        )
+        assertTrue(com.example.ime.HapticCategory.KEYPRESS.isEnabledIn(customHaptics))
+        assertTrue(!com.example.ime.HapticCategory.EMOJI.isEnabledIn(customHaptics))
+        assertTrue(com.example.ime.HapticCategory.BACKSPACE.isEnabledIn(customHaptics))
+
+        val masterOff = customHaptics.copy(hapticsEnabled = false)
+        assertTrue(!com.example.ime.HapticCategory.KEYPRESS.isEnabledIn(masterOff))
+    }
 }

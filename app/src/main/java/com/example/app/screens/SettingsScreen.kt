@@ -92,6 +92,8 @@ fun SettingsScreen(
     onSetHeightScale: (Float) -> Unit,
     onSetTabletLayout: (TabletLayoutMode) -> Unit,
     onClearRecentEmojis: () -> Unit,
+    onClearEmojiPersonalization: (Boolean) -> Unit = { onClearRecentEmojis() },
+    onSetEmojiDensityMode: (com.example.data.EmojiDensityMode) -> Unit = {},
     onResetDictionary: () -> Unit,
     onNavigateLiquidGlass: () -> Unit,
     onNavigateAppearance: () -> Unit,
@@ -185,6 +187,22 @@ fun SettingsScreen(
                     value = settings.keyboardHeightScale,
                     valueRange = 0.85f..1.25f,
                     onValueChange = onSetHeightScale
+                )
+                IosRowDivider()
+                IosSliderRow(
+                    title = "Key Size",
+                    valueLabel = "${(settings.keySizeScale * 100).roundToInt()}%",
+                    value = settings.keySizeScale,
+                    valueRange = 0.88f..1.15f,
+                    onValueChange = { onSetFloat("key_size_scale", it) }
+                )
+                IosRowDivider()
+                IosSliderRow(
+                    title = "Key Spacing",
+                    valueLabel = "${settings.keySpacingDp.roundToInt()} dp",
+                    value = settings.keySpacingDp,
+                    valueRange = 3.0f..9.0f,
+                    onValueChange = { onSetFloat("key_spacing_dp", it) }
                 )
                 IosRowDivider()
                 IosNavigationRow(
@@ -377,6 +395,42 @@ fun SettingsScreen(
                         valueRange = 0.1f..1.0f,
                         onValueChange = onSetHapticStrength
                     )
+                    IosRowDivider()
+                    IosToggleRow(
+                        title = "Keypress Haptics",
+                        checked = settings.hapticKeypress,
+                        onCheckedChange = { onSetToggle("haptic_keypress", it) }
+                    )
+                    IosRowDivider()
+                    IosToggleRow(
+                        title = "Long-Press Haptics",
+                        checked = settings.hapticLongPress,
+                        onCheckedChange = { onSetToggle("haptic_long_press", it) }
+                    )
+                    IosRowDivider()
+                    IosToggleRow(
+                        title = "Spacebar & Trackpad Haptics",
+                        checked = settings.hapticSpacebar,
+                        onCheckedChange = { onSetToggle("haptic_spacebar", it) }
+                    )
+                    IosRowDivider()
+                    IosToggleRow(
+                        title = "Backspace Haptics",
+                        checked = settings.hapticBackspace,
+                        onCheckedChange = { onSetToggle("haptic_backspace", it) }
+                    )
+                    IosRowDivider()
+                    IosToggleRow(
+                        title = "Emoji Selection Haptics",
+                        checked = settings.hapticEmoji,
+                        onCheckedChange = { onSetToggle("haptic_emoji", it) }
+                    )
+                    IosRowDivider()
+                    IosToggleRow(
+                        title = "Toolbar Action Haptics",
+                        checked = settings.hapticToolbar,
+                        onCheckedChange = { onSetToggle("haptic_toolbar", it) }
+                    )
                 }
                 IosRowDivider()
                 IosToggleRow(
@@ -435,7 +489,7 @@ fun SettingsScreen(
         }
 
         // D. Emoji, Clipboard & Dictation
-        if (matches("emoji", "skin", "recent", "clipboard", "paste", "history", "retention", "expire", "voice", "dictation", "mic", "speech")) {
+        if (matches("emoji", "skin", "recent", "grid", "density", "spacing", "size", "compact", "comfortable", "combo", "clipboard", "paste", "history", "retention", "expire", "voice", "dictation", "mic", "speech", "translate")) {
         item {
             IosSectionHeader("Emoji, Clipboard & Dictation")
             IosGroupedCard {
@@ -455,20 +509,69 @@ fun SettingsScreen(
                 IosRowDivider()
                 IosToggleRow(
                     title = "Skin-Tone Variations",
+                    subtitle = "Remembers your preferred tone for people emojis",
                     checked = settings.showSkinToneHints,
                     onCheckedChange = { onSetToggle("skin_tone", it) }
+                )
+                IosRowDivider()
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Emoji Grid Density",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    val densities = com.example.data.EmojiDensityMode.entries
+                    IosSegmentedPicker(
+                        options = densities.map { it.label },
+                        selectedIndex = densities.indexOf(settings.emojiDensityMode).coerceAtLeast(0),
+                        onSelected = { onSetEmojiDensityMode(densities[it]) }
+                    )
+                }
+                IosRowDivider()
+                IosSliderRow(
+                    title = "Emoji Size",
+                    valueLabel = "${(settings.emojiSizeScale * 100).roundToInt()}%",
+                    value = settings.emojiSizeScale,
+                    valueRange = 0.85f..1.25f,
+                    onValueChange = { onSetFloat("emoji_size_scale", it) }
+                )
+                IosRowDivider()
+                IosSliderRow(
+                    title = "Emoji Spacing",
+                    valueLabel = "${settings.emojiSpacingDp.roundToInt()} dp",
+                    value = settings.emojiSpacingDp,
+                    valueRange = 2.0f..10.0f,
+                    onValueChange = { onSetFloat("emoji_spacing_dp", it) }
                 )
                 IosRowDivider()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onClearRecentEmojis() }
+                        .testTag("clear_recent_emojis_button")
                         .padding(horizontal = 14.dp, vertical = 13.dp)
                 ) {
                     Text(
-                        text = "Clear Recent Emojis",
+                        text = "Clear Emoji History & Searches",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                IosRowDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onClearEmojiPersonalization(true) }
+                        .testTag("clear_emoji_personalization_button")
+                        .padding(horizontal = 14.dp, vertical = 13.dp)
+                ) {
+                    Text(
+                        text = "Reset All Emoji Personalization",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.error
                     )
                 }
                 IosRowDivider()
@@ -483,7 +586,7 @@ fun SettingsScreen(
                 IosRowDivider()
                 IosToggleRow(
                     title = "Voice Dictation",
-                    subtitle = if (hasMicPermission) "Microphone permission granted" else "Tap to grant microphone permission",
+                    subtitle = if (hasMicPermission) "Uses device speech engine (offline pack if installed)" else "Tap to grant microphone permission",
                     checked = settings.voiceTypingEnabled && hasMicPermission,
                     icon = Icons.Rounded.Mic,
                     iconBg = Color(0xFFFF3B30),
@@ -496,6 +599,7 @@ fun SettingsScreen(
                     }
                 )
             }
+            IosSectionFooter("NOIR keeps zero INTERNET permission: emoji moods, combinations, and suggestions run 100% locally. Cloud live translation is omitted by design to protect privacy; voice dictation requires an on-device speech pack if offline.")
         }
         }
 

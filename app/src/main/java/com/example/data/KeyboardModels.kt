@@ -150,6 +150,11 @@ enum class AnimationMode(
     REDUCE_MOTION("Reduce Motion", "Off", "Disable nonessential animations for accessibility")
 }
 
+enum class EmojiDensityMode(val label: String) {
+    COMFORTABLE("Comfortable"),
+    COMPACT("Compact")
+}
+
 data class KeyboardSettings(
     // Appearance & Liquid Glass
     val appearanceMode: AppearanceMode = AppearanceMode.AUTOMATIC,
@@ -176,12 +181,18 @@ data class KeyboardSettings(
     // Languages
     val enabledLanguages: List<KeyboardLanguage> = listOf(KeyboardLanguage.ENGLISH, KeyboardLanguage.BANGLA),
     val activeLanguage: KeyboardLanguage = KeyboardLanguage.ENGLISH,
-    // Feedback
+    // Feedback & Per-Category Haptics
     val soundEnabled: Boolean = true,
     val soundVolume: Float = 0.45f,
     val hapticsEnabled: Boolean = true,
     val hapticStrength: Float = 0.5f,
     val specialKeyFeedback: Boolean = true,
+    val hapticKeypress: Boolean = true,
+    val hapticLongPress: Boolean = true,
+    val hapticSpacebar: Boolean = true,
+    val hapticBackspace: Boolean = true,
+    val hapticEmoji: Boolean = true,
+    val hapticToolbar: Boolean = true,
     // Typing & Smart Features
     val autoCorrectionEnabled: Boolean = true,
     val autoCapitalizationEnabled: Boolean = true,
@@ -204,14 +215,22 @@ data class KeyboardSettings(
     val statsWordsTyped: Long = 0L,
     val statsCorrectionsApplied: Long = 0L,
     val statsSnippetsExpanded: Long = 0L,
-    // Layout
+    // Layout & Geometry
     val keyboardHeightScale: Float = 1.0f, // 0.85f .. 1.25f
+    val keySizeScale: Float = 1.0f, // 0.88f .. 1.15f
+    val keySpacingDp: Float = 5.5f, // 3.0f .. 9.0f
     val oneHandedMode: OneHandedMode = OneHandedMode.OFF,
     val tabletLayoutMode: TabletLayoutMode = TabletLayoutMode.STANDARD,
     // Emoji, Clipboard & Voice
     val showEmojiKey: Boolean = true,
     val showSkinToneHints: Boolean = true,
     val emojiSuggestionsEnabled: Boolean = true,
+    val emojiSizeScale: Float = 1.0f, // 0.85f .. 1.25f
+    val emojiDensityMode: EmojiDensityMode = EmojiDensityMode.COMFORTABLE,
+    val emojiSpacingDp: Float = 4.0f, // 2.0f .. 10.0f
+    val preferredSkinToneSuffix: String = "",
+    val recentEmojiSearches: List<String> = emptyList(),
+    val emojiComboCounts: Map<String, Int> = emptyMap(),
     val clipboardHistoryEnabled: Boolean = true,
     val clipboardMaxItems: Int = 20,
     val clipboardRetentionHours: Int = 3,
@@ -223,6 +242,12 @@ data class KeyboardSettings(
 ) {
     fun frequentEmojis(limit: Int = 24): List<String> =
         emojiUsageCounts.entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .take(limit)
+
+    fun frequentCombos(limit: Int = 12): List<String> =
+        emojiComboCounts.entries
             .sortedByDescending { it.value }
             .map { it.key }
             .take(limit)

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import com.example.data.KeyboardLanguage
 import com.example.data.KeyboardLayoutMode
@@ -374,5 +375,36 @@ class KeyflowPreviewUiTest {
         composeRule.waitForIdle()
         assertEquals("hello@noir.app", controller.textValue.text)
         composeRule.onNodeWithTag("smart_paste_chip").assertDoesNotExist()
+    }
+
+    @Test
+    fun redesignedEmojiPanelSupportsSearchCombosAndCategorySwitching() {
+        val controller = PreviewEditorController()
+        setPreviewContent(controller)
+
+        composeRule.onNodeWithTag("key_emoji").performTouchInput { click() }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("emoji_panel").assertExists()
+        composeRule.onNodeWithTag("emoji_search_input").assertExists()
+        composeRule.onNodeWithTag("emoji_combos_strip").assertExists()
+        composeRule.onNodeWithTag("emoji_cat_recent").assertExists()
+        composeRule.onNodeWithTag("emoji_cat_smileys").assertExists()
+        composeRule.onNodeWithTag("emoji_cat_people").assertExists()
+        composeRule.onNodeWithTag("emoji_backspace_button").assertExists()
+
+        // Search updates results and exposes clear button
+        composeRule.onNodeWithTag("emoji_search_input").performTextInput("love")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("emoji_search_clear").assertExists().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("emoji_search_clear").assertDoesNotExist()
+
+        // Switch categories cleanly and return to ABC
+        composeRule.onNodeWithTag("emoji_cat_people").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("emoji_abc_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(KeyboardLayoutMode.ALPHA, controller.layoutMode)
     }
 }
