@@ -253,33 +253,7 @@ fun EmojiPanel(
         } else emptyList()
     }
 
-    val glassSurfaceBrush = remember(colors.isDark, colors.panelSurface) {
-        if (colors.isDark) {
-            Brush.verticalGradient(
-                listOf(
-                    colors.panelSurface.copy(alpha = 0.94f),
-                    Color(0xFF1E2025).copy(alpha = 0.90f)
-                )
-            )
-        } else {
-            Brush.verticalGradient(
-                listOf(
-                    Color.White.copy(alpha = 0.92f),
-                    Color(0xFFF2F4F8).copy(alpha = 0.88f)
-                )
-            )
-        }
-    }
-    val glassBorderHighlight = if (colors.isDark) {
-        Color.White.copy(alpha = 0.14f)
-    } else {
-        Color.White.copy(alpha = 0.88f)
-    }
-    val searchBorderColor = if (isSearchFocused) {
-        colors.accent.copy(alpha = 0.72f)
-    } else {
-        glassBorderHighlight
-    }
+    val glass = LocalGlassMaterial.current
 
     val menuInteraction = remember { MutableInteractionSource() }
     val menuPressed by menuInteraction.collectIsPressedAsState()
@@ -309,20 +283,17 @@ fun EmojiPanel(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .shadow(
-                        elevation = if (colors.isDark) 2.dp else 3.dp,
-                        shape = RoundedCornerShape(20.dp),
-                        ambientColor = Color.Black.copy(alpha = 0.08f),
-                        spotColor = Color.Black.copy(alpha = 0.10f)
-                    )
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(glassSurfaceBrush)
-                    .border(
-                        width = if (isSearchFocused) 1.2.dp else 0.75.dp,
-                        color = searchBorderColor,
-                        shape = RoundedCornerShape(20.dp)
-                    )
                     .height(40.dp)
+                    .liquidGlassCapsule(glass, elevation = 4.dp)
+                    .then(
+                        if (isSearchFocused) {
+                            Modifier.border(
+                                width = 1.25.dp,
+                                color = colors.accent.copy(alpha = 0.72f),
+                                shape = CircleShape
+                            )
+                        } else Modifier
+                    )
                     .padding(start = 13.dp, end = 4.dp),
                 contentAlignment = Alignment.CenterStart
             ) {

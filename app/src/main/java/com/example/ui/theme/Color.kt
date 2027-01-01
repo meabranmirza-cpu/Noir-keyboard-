@@ -26,10 +26,10 @@ val IosSeparatorDark = Color(0xFF3A3C42)
 val IosLabelDark = Color(0xFFF5F5F7)
 val IosSecondaryLabelDark = Color(0xFF98989F)
 
-// Ambient backdrop stops for Liquid Glass companion screens
-val NoirBackdropLightTop = Color(0xFFF8F7F4)
-val NoirBackdropLightMid = Color(0xFFEFEFED)
-val NoirBackdropLightBottom = Color(0xFFE9EBF0)
-val NoirBackdropDarkTop = Color(0xFF14161B)
-val NoirBackdropDarkMid = Color(0xFF0D0E12)
-val NoirBackdropDarkBottom = Color(0xFF090A0D)
+// Ambient backdrop stops for Liquid Glass companion screens — subtle atmospheric depth for optical refraction
+val NoirBackdropLightTop = Color(0xFFF3F6FB)
+val NoirBackdropLightMid = Color(0xFFE7ECF3)
+val NoirBackdropLightBottom = Color(0xFFE4E9E6)
+val NoirBackdropDarkTop = Color(0xFF10151D)
+val NoirBackdropDarkMid = Color(0xFF0C1116)
+val NoirBackdropDarkBottom = Color(0xFF090D10)

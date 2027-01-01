@@ -44,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -220,6 +221,7 @@ fun KeyboardSurface(
             } else Modifier
         )
 
+    CompositionLocalProvider(LocalGlassMaterial provides glass) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -682,12 +684,12 @@ fun KeyboardSurface(
                 }
             }
 
-            // Minimal Pearl bottom utility strip (Clipboard left, Mic right; language switching via Spacebar long press only)
+            // Minimal Pearl bottom utility strip — floating circular optical glass orbs echoing the reference
             if (state.layoutMode != KeyboardLayoutMode.EMOJI) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(42.dp)
+                        .height(48.dp)
                         .padding(horizontal = 20.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -695,7 +697,7 @@ fun KeyboardSurface(
                     if (state.settings.clipboardHistoryEnabled && !state.editorContext.isPasswordOrSensitive) {
                         val isClipOpen = state.layoutMode == KeyboardLayoutMode.CLIPBOARD
                         val clipScale by animateFloatAsState(
-                            targetValue = if (isClipOpen && motion.isActive) 1.10f else 1f,
+                            targetValue = if (isClipOpen && motion.isActive) 1.08f else 1f,
                             animationSpec = motion.keySpring(),
                             label = "util_clip_scale"
                         )
@@ -707,7 +709,7 @@ fun KeyboardSurface(
                                     scaleX = clipScale
                                     scaleY = clipScale
                                 }
-                                .clip(RoundedCornerShape(20.dp))
+                                .liquidGlassCircle(glass, elevation = if (isClipOpen) 6.dp else 4.dp)
                                 .clickable(onClick = onToggleClipboard)
                                 .testTag("toolbar_clipboard_button"),
                             contentAlignment = Alignment.Center
@@ -715,21 +717,21 @@ fun KeyboardSurface(
                             Icon(
                                 imageVector = Icons.Outlined.ContentPaste,
                                 contentDescription = "Clipboard",
-                                tint = if (isClipOpen) colors.accent else colors.keyText.copy(alpha = 0.78f),
-                                modifier = Modifier.size(21.dp)
+                                tint = if (isClipOpen) colors.accent else colors.keyText.copy(alpha = 0.84f),
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     } else {
                         Spacer(modifier = Modifier.size(40.dp))
                     }
 
-                    // Subtle Quick Settings trigger (always 1-tap reachable even when suggestions are active)
+                    // Subtle circular glass Quick Settings orb (always 1-tap reachable even when suggestions are active)
                     val isQuickOpen = state.layoutMode == KeyboardLayoutMode.QUICK_SETTINGS
                     Box(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .size(36.dp)
-                            .clip(RoundedCornerShape(18.dp))
+                            .liquidGlassCircle(glass, elevation = if (isQuickOpen) 5.dp else 3.dp)
                             .clickable(onClick = onToggleQuickSettings)
                             .testTag("bottom_quick_settings_button"),
                         contentAlignment = Alignment.Center
@@ -737,15 +739,15 @@ fun KeyboardSurface(
                         Icon(
                             imageVector = Icons.Outlined.Tune,
                             contentDescription = "Quick settings",
-                            tint = if (isQuickOpen) colors.accent else colors.secondaryText.copy(alpha = 0.72f),
-                            modifier = Modifier.size(19.dp)
+                            tint = if (isQuickOpen) colors.accent else colors.secondaryText.copy(alpha = 0.82f),
+                            modifier = Modifier.size(18.dp)
                         )
                     }
 
                     if (state.settings.voiceTypingEnabled && !state.editorContext.isPasswordOrSensitive) {
                         val isListening = state.voiceState is com.example.ime.VoiceState.Listening
                         val micScale by animateFloatAsState(
-                            targetValue = if (isListening && motion.isActive) 1.12f else 1f,
+                            targetValue = if (isListening && motion.isActive) 1.10f else 1f,
                             animationSpec = motion.keySpring(),
                             label = "util_mic_scale"
                         )
@@ -757,7 +759,7 @@ fun KeyboardSurface(
                                     scaleX = micScale
                                     scaleY = micScale
                                 }
-                                .clip(RoundedCornerShape(20.dp))
+                                .liquidGlassCircle(glass, elevation = if (isListening) 6.dp else 4.dp)
                                 .clickable(onClick = onVoiceClick)
                                 .testTag("bottom_mic_button"),
                             contentAlignment = Alignment.Center
@@ -765,8 +767,8 @@ fun KeyboardSurface(
                             Icon(
                                 imageVector = Icons.Outlined.Mic,
                                 contentDescription = "Voice typing",
-                                tint = if (isListening) colors.accent else colors.keyText.copy(alpha = 0.88f),
-                                modifier = Modifier.size(23.dp)
+                                tint = if (isListening) colors.accent else colors.keyText.copy(alpha = 0.90f),
+                                modifier = Modifier.size(21.dp)
                             )
                         }
                     } else {
@@ -855,6 +857,7 @@ fun KeyboardSurface(
                 }
             }
         }
+    }
     }
 }
 

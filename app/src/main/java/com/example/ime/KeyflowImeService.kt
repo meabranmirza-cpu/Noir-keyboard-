@@ -349,10 +349,10 @@ class KeyflowImeService : InputMethodService(),
             val density = resources.displayMetrics.density
             val styleFactor = if (s.glassStyle == GlassStyle.SUBTLE_GLASS) 0.62f else 1.0f
             val tierFactor = if (uiState.performanceTier == PerformanceTier.CONSERVATIVE) 0.60f else 1.0f
-            // Higher backgroundVisibilityLevel gently reduces blur so underlying shapes stay recognizable.
-            val visibilityScale = (1.15f - s.backgroundVisibilityLevel * 0.55f).coerceIn(0.55f, 1.05f)
-            val baseDp = (10f + s.glassBlurIntensity.coerceIn(0f, 1f) * 20f) * styleFactor * tierFactor * visibilityScale
-            (baseDp * density).roundToInt().coerceIn(0, (32f * density).roundToInt())
+            // Higher backgroundVisibilityLevel keeps blur light so underlying shapes & colors stay vivid.
+            val visibilityScale = (1.18f - s.backgroundVisibilityLevel * 0.62f).coerceIn(0.45f, 1.05f)
+            val baseDp = (4f + s.glassBlurIntensity.coerceIn(0f, 1f) * 14f) * styleFactor * tierFactor * visibilityScale
+            (baseDp * density).roundToInt().coerceIn(0, (20f * density).roundToInt())
         }
 
         if (targetRadiusPx != lastAppliedBlurRadiusPx) {

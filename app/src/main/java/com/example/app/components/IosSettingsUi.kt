@@ -60,7 +60,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.drawscope.Stroke
 import com.example.ime.ui.LocalGlassMaterial
+import com.example.ime.ui.liquidGlassCapsule
 import com.example.ime.ui.liquidGlassCard
 import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.NoirBackdropDarkBottom
@@ -84,8 +86,9 @@ fun Modifier.noirAmbientBackdrop(): Modifier {
     val top = if (glass.isDark) NoirBackdropDarkTop else NoirBackdropLightTop
     val mid = if (glass.isDark) NoirBackdropDarkMid else NoirBackdropLightMid
     val bottom = if (glass.isDark) NoirBackdropDarkBottom else NoirBackdropLightBottom
-    val orbA = if (glass.isDark) Color(0xFF1F324D).copy(alpha = 0.22f) else Color.White.copy(alpha = 0.85f)
-    val orbB = if (glass.isDark) Color(0xFF282D38).copy(alpha = 0.26f) else Color(0xFFDDE3EE).copy(alpha = 0.42f)
+    val orbA = if (glass.isDark) Color(0xFF1E3E68).copy(alpha = 0.28f) else Color(0xFFEAF3FF).copy(alpha = 0.72f)
+    val orbB = if (glass.isDark) Color(0xFF1D4642).copy(alpha = 0.22f) else Color(0xFFE2F2EE).copy(alpha = 0.56f)
+    val orbC = if (glass.isDark) Color(0xFF4A3828).copy(alpha = 0.18f) else Color(0xFFFFF4E6).copy(alpha = 0.52f)
 
     return this
         .background(
@@ -97,11 +100,11 @@ fun Modifier.noirAmbientBackdrop(): Modifier {
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(orbA, Color.Transparent),
-                    center = Offset(size.width * 0.16f, size.height * 0.08f),
+                    center = Offset(size.width * 0.14f, size.height * 0.08f),
                     radius = size.width * 0.85f
                 ),
                 radius = size.width * 0.85f,
-                center = Offset(size.width * 0.16f, size.height * 0.08f)
+                center = Offset(size.width * 0.14f, size.height * 0.08f)
             )
             drawCircle(
                 brush = Brush.radialGradient(
@@ -111,6 +114,15 @@ fun Modifier.noirAmbientBackdrop(): Modifier {
                 ),
                 radius = size.width * 0.78f,
                 center = Offset(size.width * 0.88f, size.height * 0.34f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(orbC, Color.Transparent),
+                    center = Offset(size.width * 0.22f, size.height * 0.78f),
+                    radius = size.width * 0.72f
+                ),
+                radius = size.width * 0.72f,
+                center = Offset(size.width * 0.22f, size.height * 0.78f)
             )
         }
 }
@@ -219,7 +231,7 @@ fun IosSearchField(
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .height(44.dp)
-            .liquidGlassCard(glass, RoundedCornerShape(22.dp), elevation = 3.dp)
+            .liquidGlassCapsule(glass, elevation = 4.dp)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -359,11 +371,18 @@ fun IosLiquidSwitch(
             .width(52.dp)
             .height(31.dp)
             .clip(CircleShape)
-            .background(trackColor)
+            .background(trackColor.copy(alpha = if (glass.isGlassActive && !checked) 0.72f else 1f))
             .border(
-                width = 0.6.dp,
-                color = if (checked) Color.White.copy(alpha = 0.35f)
-                else if (glass.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f),
+                width = 0.85.dp,
+                brush = Brush.linearGradient(
+                    colors = if (checked) {
+                        listOf(Color.White.copy(alpha = 0.62f), Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.42f))
+                    } else if (glass.isDark) {
+                        listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.22f))
+                    } else {
+                        listOf(Color.White.copy(alpha = 0.90f), Color.Black.copy(alpha = 0.08f), Color.White.copy(alpha = 0.70f))
+                    }
+                ),
                 shape = CircleShape
             )
             .clickable(
@@ -381,13 +400,33 @@ fun IosLiquidSwitch(
             modifier = Modifier
                 .offset(x = thumbOffset)
                 .size(27.dp)
-                .shadow(elevation = 3.dp, shape = CircleShape, clip = false)
+                .shadow(elevation = 4.dp, shape = CircleShape, clip = false)
                 .clip(CircleShape)
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color(0xFFFFFFFF), Color(0xFFF3F3F1))
+                        if (glass.isGlassActive) {
+                            listOf(Color(0xFFFFFFFF).copy(alpha = 0.96f), Color(0xFFF1F4F9).copy(alpha = 0.86f))
+                        } else {
+                            listOf(Color(0xFFFFFFFF), Color(0xFFF3F3F1))
+                        }
                     )
                 )
+                .drawBehind {
+                    val strokePx = 1.0.dp.toPx()
+                    drawCircle(
+                        brush = Brush.linearGradient(
+                            colorStops = arrayOf(
+                                0.00f to Color.White,
+                                0.50f to Color.White.copy(alpha = 0.22f),
+                                1.00f to Color(0xFFFFF8EC).copy(alpha = 0.78f)
+                            ),
+                            start = Offset(0f, 0f),
+                            end = Offset(size.width, size.height)
+                        ),
+                        radius = (size.minDimension - strokePx) * 0.5f,
+                        style = Stroke(width = strokePx)
+                    )
+                }
         )
     }
 }
@@ -499,10 +538,19 @@ fun IosSegmentedPicker(
         modifier = modifier
             .fillMaxWidth()
             .height(38.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(CircleShape)
             .background(
-                if (glass.isDark) Color.White.copy(alpha = 0.08f)
-                else Color.Black.copy(alpha = 0.06f)
+                if (glass.isDark) Color.White.copy(alpha = if (glass.isGlassActive) 0.07f else 0.10f)
+                else Color.Black.copy(alpha = if (glass.isGlassActive) 0.045f else 0.06f)
+            )
+            .then(
+                if (glass.isGlassActive) {
+                    Modifier.border(
+                        width = 0.75.dp,
+                        brush = glass.fresnelRimBrush,
+                        shape = CircleShape
+                    )
+                } else Modifier
             )
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -511,7 +559,8 @@ fun IosSegmentedPicker(
             val selected = idx == selectedIndex
             val pillBg by animateColorAsState(
                 targetValue = if (selected) {
-                    if (glass.isDark) Color(0xFF343740) else Color(0xFFFFFFFF)
+                    if (glass.isDark) Color(0xFF343740).copy(alpha = if (glass.isGlassActive) 0.78f else 1f)
+                    else Color(0xFFFFFFFF).copy(alpha = if (glass.isGlassActive) 0.84f else 1f)
                 } else Color.Transparent,
                 animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                 label = "seg_pill_bg"
@@ -521,11 +570,20 @@ fun IosSegmentedPicker(
                     .weight(1f)
                     .height(32.dp)
                     .then(
-                        if (selected) Modifier.shadow(2.dp, RoundedCornerShape(9.dp), clip = false)
+                        if (selected) Modifier.shadow(2.dp, CircleShape, clip = false)
                         else Modifier
                     )
-                    .clip(RoundedCornerShape(9.dp))
+                    .clip(CircleShape)
                     .background(pillBg)
+                    .then(
+                        if (selected && glass.isGlassActive) {
+                            Modifier.border(
+                                width = 0.75.dp,
+                                brush = glass.fresnelRimBrush,
+                                shape = CircleShape
+                            )
+                        } else Modifier
+                    )
                     .clickable { onSelected(idx) },
                 contentAlignment = Alignment.Center
             ) {
@@ -554,10 +612,15 @@ fun IosGlassDialog(
     isDestructive: Boolean = false,
     dismissText: String = "Cancel"
 ) {
+    val glass = LocalGlassMaterial.current
     AlertDialog(
         onDismissRequest = onDismissRequest,
-        shape = RoundedCornerShape(26.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(28.dp),
+        containerColor = if (glass.isGlassActive) {
+            MaterialTheme.colorScheme.surface.copy(alpha = if (glass.isDark) 0.86f else 0.90f)
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
         title = {
             Text(
                 text = title,

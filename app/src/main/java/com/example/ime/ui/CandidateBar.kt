@@ -322,8 +322,7 @@ fun CandidateBar(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .size(30.dp)
-                            .clip(CircleShape)
-                            .background(colors.chipBg.copy(alpha = 0.72f))
+                            .liquidGlassCircle(glass, elevation = 3.dp)
                             .clickable { showThreeTypeMode = false }
                             .semantics {
                                 role = Role.Button
@@ -356,9 +355,8 @@ fun CandidateBar(
                         Box(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(colors.chipBg.copy(alpha = 0.50f))
+                                .size(30.dp)
+                                .liquidGlassCircle(glass, elevation = 3.dp)
                                 .clickable { showThreeTypeMode = true }
                                 .semantics {
                                     role = Role.Button
@@ -381,17 +379,7 @@ fun CandidateBar(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(
-                                if (glass.isDark) Color.White.copy(alpha = 0.055f)
-                                else Color.White.copy(alpha = 0.54f)
-                            )
-                            .border(
-                                width = 0.6.dp,
-                                color = if (glass.isDark) Color.White.copy(alpha = 0.12f)
-                                else Color.White.copy(alpha = 0.72f),
-                                shape = RoundedCornerShape(18.dp)
-                            )
+                            .liquidGlassCapsule(glass, elevation = 4.dp)
                     ) {
                         AnimatedContent(
                             targetState = barKey,

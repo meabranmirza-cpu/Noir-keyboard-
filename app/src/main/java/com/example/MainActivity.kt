@@ -18,6 +18,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -88,6 +89,7 @@ import com.example.data.AppearanceMode
 import com.example.data.KeyboardThemePreset
 import com.example.ime.ui.KeyboardMotionSpec
 import com.example.ime.ui.LocalGlassMaterial
+import com.example.ime.ui.liquidGlassCapsule
 import com.example.ime.ui.liquidGlassCard
 import com.example.ime.ui.resolveGlassMaterial
 import com.example.ui.theme.KeyflowTheme
@@ -448,14 +450,13 @@ private fun FloatingLiquidGlassCapsuleNav(
     modifier: Modifier = Modifier
 ) {
     val glass = LocalGlassMaterial.current
-    val capsuleShape = RoundedCornerShape(32.dp)
 
     BoxWithConstraints(
         modifier = modifier
             .widthIn(max = 310.dp)
             .fillMaxWidth()
             .height(62.dp)
-            .liquidGlassCard(glass, capsuleShape, elevation = 16.dp)
+            .liquidGlassCapsule(glass, elevation = 18.dp)
             .padding(5.dp)
     ) {
         val tabWidth = maxWidth / 2
@@ -470,7 +471,7 @@ private fun FloatingLiquidGlassCapsuleNav(
             label = "nav_capsule_indicator"
         )
 
-        // Sliding active pill
+        // Sliding active pill with translucent pearl fill & Fresnel hairline rim
         Box(
             modifier = Modifier
                 .offset(x = indicatorOffset)
@@ -478,13 +479,22 @@ private fun FloatingLiquidGlassCapsuleNav(
                 .fillMaxHeight()
                 .then(
                     if (glass.isGlassActive) {
-                        Modifier.shadow(2.dp, CircleShape, clip = false)
+                        Modifier.shadow(3.dp, CircleShape, clip = false)
                     } else Modifier
                 )
                 .clip(CircleShape)
                 .background(
-                    if (glass.isDark) Color.White.copy(alpha = 0.14f)
-                    else Color.White.copy(alpha = 0.92f)
+                    if (glass.isDark) Color.White.copy(alpha = if (glass.isGlassActive) 0.16f else 0.14f)
+                    else Color.White.copy(alpha = if (glass.isGlassActive) 0.78f else 0.94f)
+                )
+                .then(
+                    if (glass.isGlassActive) {
+                        Modifier.border(
+                            width = 0.9.dp,
+                            brush = glass.fresnelRimBrush,
+                            shape = CircleShape
+                        )
+                    } else Modifier
                 )
         )
 

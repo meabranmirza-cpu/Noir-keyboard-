@@ -199,37 +199,47 @@ fun FastKeyPopupOverlay(
     val density = LocalDensity.current
     val effectiveWidthDp = if (state.widthPx > 0f) with(density) { state.widthPx.toDp() } else popupWidthDp
     val effectiveHeightDp = if (state.heightPx > 0f) with(density) { state.heightPx.toDp() } else popupHeightDp
+    val isSolid = glassAlpha >= 0.99f
     val cornerPx = with(density) { cornerRadiusDp.coerceIn(8.dp, 13.dp).toPx() }
-    val shadowOffsetPx = with(density) { 3.0.dp.toPx() }
-    val strokePx = with(density) { if (contourGlowAlpha > 0.15f) 1.05.dp.toPx() else 0.85.dp.toPx() }
-    val bodyAlpha = glassAlpha.coerceIn(0.76f, 1.0f)
+    val shadowOffsetPx = with(density) { 3.5.dp.toPx() }
+    val strokePx = with(density) { if (contourGlowAlpha > 0.15f) 1.25.dp.toPx() else 0.95.dp.toPx() }
+    val bevelPx = with(density) { 3.5.dp.toPx() }
+    val bodyAlpha = if (isSolid) 1.0f else (glassAlpha * 0.80f).coerceIn(0.60f, 0.92f)
 
-    val palette = remember(isDark, bodyAlpha, contourGlowAlpha, accentColor) {
+    val palette = remember(isDark, bodyAlpha, contourGlowAlpha, accentColor, isSolid) {
         if (isDark) {
             PopupPalette(
-                bodyTop = Color(0xFF565A69).copy(alpha = (bodyAlpha + 0.02f).coerceAtMost(1f)),
-                bodyMid = Color(0xFF424654).copy(alpha = bodyAlpha),
-                bodyBot = Color(0xFF333642).copy(alpha = (bodyAlpha - 0.04f).coerceAtLeast(0.72f)),
-                rimTop = Color.White.copy(alpha = (0.48f + contourGlowAlpha * 0.24f).coerceAtMost(0.82f)),
-                rimMid = accentColor.copy(alpha = (0.12f + contourGlowAlpha * 0.30f).coerceAtMost(0.46f)),
-                rimBot = Color.Black.copy(alpha = 0.42f),
-                sheenTop = Color.White.copy(alpha = 0.22f),
+                bodyTop = Color(0xFF4F5566).copy(alpha = if (isSolid) 1f else (bodyAlpha + 0.04f).coerceAtMost(0.95f)),
+                bodyMid = Color(0xFF393E4D).copy(alpha = bodyAlpha),
+                bodyBot = Color(0xFF282C38).copy(alpha = if (isSolid) 1f else (bodyAlpha - 0.06f).coerceAtLeast(0.54f)),
+                rimTopLeft = Color.White.copy(alpha = (0.64f + contourGlowAlpha * 0.24f).coerceAtMost(0.94f)),
+                rimSide = Color.White.copy(alpha = 0.16f),
+                rimAccent = Color(0xFFFFF3DC).copy(alpha = (0.30f + contourGlowAlpha * 0.22f).coerceAtMost(0.54f)),
+                rimBottomRight = Color.White.copy(alpha = (0.56f + contourGlowAlpha * 0.20f).coerceAtMost(0.80f)),
+                innerBevelTop = Color.White.copy(alpha = if (isSolid) 0f else 0.22f),
+                innerBevelBot = Color(0xFFEAF3FF).copy(alpha = if (isSolid) 0f else 0.16f),
+                sheenTop = Color.White.copy(alpha = if (isSolid) 0f else 0.28f),
+                causticBot = Color(0xFFFFF4E0).copy(alpha = if (isSolid) 0f else (0.14f + contourGlowAlpha * 0.08f).coerceAtMost(0.22f)),
                 text = Color(0xFFFFFFFF),
-                ambientShadow = Color.Black.copy(alpha = 0.32f),
+                ambientShadow = Color.Black.copy(alpha = 0.34f),
                 contactShadow = Color.Black.copy(alpha = 0.22f)
             )
         } else {
             PopupPalette(
-                bodyTop = Color(0xFFFFFFFF).copy(alpha = (bodyAlpha + 0.04f).coerceAtMost(1f)),
-                bodyMid = Color(0xFFF7F8FC).copy(alpha = bodyAlpha),
-                bodyBot = Color(0xFFECEFF6).copy(alpha = (bodyAlpha - 0.04f).coerceAtLeast(0.74f)),
-                rimTop = Color.White.copy(alpha = 0.98f),
-                rimMid = accentColor.copy(alpha = (0.06f + contourGlowAlpha * 0.22f).coerceAtMost(0.32f)),
-                rimBot = Color(0xFF9EA4B0).copy(alpha = 0.38f),
-                sheenTop = Color.White.copy(alpha = 0.74f),
+                bodyTop = Color(0xFFFFFFFF).copy(alpha = if (isSolid) 1f else (bodyAlpha + 0.05f).coerceAtMost(0.96f)),
+                bodyMid = Color(0xFFF6F8FC).copy(alpha = bodyAlpha),
+                bodyBot = Color(0xFFE9EEF7).copy(alpha = if (isSolid) 1f else (bodyAlpha - 0.06f).coerceAtLeast(0.56f)),
+                rimTopLeft = Color.White.copy(alpha = 0.98f),
+                rimSide = Color(0xFF9EA6B5).copy(alpha = 0.24f),
+                rimAccent = Color(0xFFFFF8EC).copy(alpha = (0.52f + contourGlowAlpha * 0.24f).coerceAtMost(0.80f)),
+                rimBottomRight = Color.White.copy(alpha = 0.92f),
+                innerBevelTop = Color.White.copy(alpha = if (isSolid) 0f else 0.56f),
+                innerBevelBot = Color.White.copy(alpha = if (isSolid) 0f else 0.34f),
+                sheenTop = Color.White.copy(alpha = if (isSolid) 0f else 0.72f),
+                causticBot = Color.White.copy(alpha = if (isSolid) 0f else (0.30f + contourGlowAlpha * 0.14f).coerceAtMost(0.46f)),
                 text = Color(0xFF0A0B0D),
-                ambientShadow = Color(0xFF1F232E).copy(alpha = 0.16f),
-                contactShadow = Color(0xFF1F232E).copy(alpha = 0.12f)
+                ambientShadow = Color(0xFF1F232E).copy(alpha = 0.15f),
+                contactShadow = Color(0xFF1F232E).copy(alpha = 0.10f)
             )
         }
     }
@@ -266,19 +276,51 @@ fun FastKeyPopupOverlay(
                     val sheenBrush = Brush.verticalGradient(
                         colors = listOf(palette.sheenTop, Color.Transparent),
                         startY = 0f,
-                        endY = h * 0.42f
+                        endY = h * 0.40f
                     )
-                    val rimBrush = Brush.verticalGradient(
-                        colors = listOf(palette.rimTop, palette.rimMid, palette.rimBot),
+                    val causticBrush = Brush.verticalGradient(
+                        colors = listOf(Color.Transparent, palette.causticBot),
+                        startY = h * 0.70f,
+                        endY = h
+                    )
+                    val effectiveBevelPx = bevelPx.coerceAtMost(minOf(w, h) * 0.16f)
+                    val innerBevelBrush = Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.00f to palette.innerBevelTop,
+                            0.28f to Color.Transparent,
+                            0.74f to Color.Transparent,
+                            1.00f to palette.innerBevelBot
+                        ),
                         startY = 0f,
                         endY = h
+                    )
+                    val bevelStroke = Stroke(width = effectiveBevelPx)
+                    val bevelOffset = Offset(effectiveBevelPx * 0.5f, effectiveBevelPx * 0.5f)
+                    val bevelSize = Size(
+                        (w - effectiveBevelPx).coerceAtLeast(0f),
+                        (h - effectiveBevelPx).coerceAtLeast(0f)
+                    )
+                    val bevelCorner = CornerRadius(
+                        (cornerPx - effectiveBevelPx * 0.35f).coerceAtLeast(0f),
+                        (cornerPx - effectiveBevelPx * 0.35f).coerceAtLeast(0f)
+                    )
+                    val rimBrush = Brush.linearGradient(
+                        colorStops = arrayOf(
+                            0.00f to palette.rimTopLeft,
+                            0.28f to palette.rimTopLeft.copy(alpha = palette.rimTopLeft.alpha * 0.62f),
+                            0.52f to palette.rimSide,
+                            0.78f to palette.rimAccent,
+                            1.00f to palette.rimBottomRight
+                        ),
+                        start = Offset(0f, 0f),
+                        end = Offset(w, h)
                     )
                     val stroke = Stroke(width = strokePx)
                     val rimSize = Size((w - strokePx).coerceAtLeast(0f), (h - strokePx).coerceAtLeast(0f))
                     val rimOffset = Offset(strokePx * 0.5f, strokePx * 0.5f)
                     val ambientOffset = Offset(0f, shadowOffsetPx)
                     val ambientSize = Size(w, h)
-                    val contactOffset = Offset(strokePx * 0.5f, shadowOffsetPx * 0.48f)
+                    val contactOffset = Offset(strokePx * 0.5f, shadowOffsetPx * 0.45f)
                     val contactSize = Size((w - strokePx).coerceAtLeast(0f), h)
 
                     onDrawBehind {
@@ -295,7 +337,17 @@ fun FastKeyPopupOverlay(
                             cornerRadius = corner
                         )
                         drawRoundRect(brush = bodyBrush, cornerRadius = corner)
-                        drawRoundRect(brush = sheenBrush, cornerRadius = corner)
+                        if (!isSolid) {
+                            drawRoundRect(brush = sheenBrush, cornerRadius = corner)
+                            drawRoundRect(brush = causticBrush, cornerRadius = corner)
+                            drawRoundRect(
+                                brush = innerBevelBrush,
+                                topLeft = bevelOffset,
+                                size = bevelSize,
+                                cornerRadius = bevelCorner,
+                                style = bevelStroke
+                            )
+                        }
                         drawRoundRect(
                             brush = rimBrush,
                             topLeft = rimOffset,
@@ -323,10 +375,14 @@ private data class PopupPalette(
     val bodyTop: Color,
     val bodyMid: Color,
     val bodyBot: Color,
-    val rimTop: Color,
-    val rimMid: Color,
-    val rimBot: Color,
+    val rimTopLeft: Color,
+    val rimSide: Color,
+    val rimAccent: Color,
+    val rimBottomRight: Color,
+    val innerBevelTop: Color,
+    val innerBevelBot: Color,
     val sheenTop: Color,
+    val causticBot: Color,
     val text: Color,
     val ambientShadow: Color,
     val contactShadow: Color

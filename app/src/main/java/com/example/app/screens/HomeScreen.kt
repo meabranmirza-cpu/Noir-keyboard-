@@ -7,6 +7,7 @@ import android.view.inputmethod.InputMethodManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +55,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -203,13 +207,25 @@ fun HomeScreen(
                         }
                     }
 
+                    val badgeAccent = if (isReady) IosGreenLight else IosOrangeLight
                     Surface(
                         shape = CircleShape,
-                        color = if (isReady) IosGreenLight.copy(alpha = 0.16f) else IosOrangeLight.copy(alpha = 0.16f)
+                        color = badgeAccent.copy(alpha = if (glass.isGlassActive) 0.14f else 0.16f),
+                        modifier = Modifier.border(
+                            width = 0.85.dp,
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = if (glass.isDark) 0.55f else 0.90f),
+                                    badgeAccent.copy(alpha = 0.35f),
+                                    Color.White.copy(alpha = if (glass.isDark) 0.38f else 0.72f)
+                                )
+                            ),
+                            shape = CircleShape
+                        )
                     ) {
                         Text(
                             text = if (isReady) "Active" else "Setup",
-                            color = if (isReady) IosGreenLight else IosOrangeLight,
+                            color = badgeAccent,
                             style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                         )
@@ -320,8 +336,24 @@ fun HomeScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = 12.dp)
                                 .padding(bottom = 10.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.background)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (glass.isGlassActive) {
+                                        if (glass.isDark) Color.Black.copy(alpha = 0.24f)
+                                        else Color.White.copy(alpha = 0.52f)
+                                    } else {
+                                        MaterialTheme.colorScheme.background
+                                    }
+                                )
+                                .then(
+                                    if (glass.isGlassActive) {
+                                        Modifier.border(
+                                            width = 0.75.dp,
+                                            brush = glass.fresnelRimBrush,
+                                            shape = RoundedCornerShape(14.dp)
+                                        )
+                                    } else Modifier
+                                )
                                 .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
                             verticalAlignment = Alignment.Top
                         ) {
@@ -384,8 +416,57 @@ fun HomeScreen(
                             }
                         }
 
-                        KeyboardSurface(
-                            state = previewController.toUiState(settings, clipboardItems),
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (glass.isGlassActive) {
+                                        Modifier.drawBehind {
+                                            drawCircle(
+                                                brush = Brush.radialGradient(
+                                                    colors = listOf(
+                                                        if (glass.isDark) Color(0xFF28558A).copy(alpha = 0.36f)
+                                                        else Color(0xFFBAD8FF).copy(alpha = 0.42f),
+                                                        Color.Transparent
+                                                    ),
+                                                    center = Offset(size.width * 0.18f, size.height * 0.30f),
+                                                    radius = size.width * 0.58f
+                                                ),
+                                                radius = size.width * 0.58f,
+                                                center = Offset(size.width * 0.18f, size.height * 0.30f)
+                                            )
+                                            drawCircle(
+                                                brush = Brush.radialGradient(
+                                                    colors = listOf(
+                                                        if (glass.isDark) Color(0xFF24594E).copy(alpha = 0.30f)
+                                                        else Color(0xFFBCE8DC).copy(alpha = 0.38f),
+                                                        Color.Transparent
+                                                    ),
+                                                    center = Offset(size.width * 0.84f, size.height * 0.72f),
+                                                    radius = size.width * 0.54f
+                                                ),
+                                                radius = size.width * 0.54f,
+                                                center = Offset(size.width * 0.84f, size.height * 0.72f)
+                                            )
+                                            drawCircle(
+                                                brush = Brush.radialGradient(
+                                                    colors = listOf(
+                                                        if (glass.isDark) Color(0xFF5A442C).copy(alpha = 0.24f)
+                                                        else Color(0xFFFFE5C2).copy(alpha = 0.34f),
+                                                        Color.Transparent
+                                                    ),
+                                                    center = Offset(size.width * 0.52f, size.height * 0.18f),
+                                                    radius = size.width * 0.42f
+                                                ),
+                                                radius = size.width * 0.42f,
+                                                center = Offset(size.width * 0.52f, size.height * 0.18f)
+                                            )
+                                        }
+                                    } else Modifier
+                                )
+                        ) {
+                            KeyboardSurface(
+                                state = previewController.toUiState(settings, clipboardItems),
                             onKeyPress = previewController::onKeyPress,
                             onAlternateSelected = previewController::onAlternateSelected,
                             onSwipeTrailCompleted = previewController::onSwipeTrailCompleted,
@@ -474,8 +555,9 @@ fun HomeScreen(
                             onSpaceDragEnd = previewController::onSpaceDragEnd,
                             onBackspaceSwipeDeleteWord = previewController::onBackspaceSwipeDeleteWord,
                             applyNavigationBarInsets = false,
-                            modifier = Modifier.clip(RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp))
-                        )
+                                modifier = Modifier.clip(RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp))
+                            )
+                        }
                     }
                 }
             }
