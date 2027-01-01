@@ -3,7 +3,8 @@ package com.example.ime
 data class EmojiItem(
     val emoji: String,
     val keywords: String,
-    val skinTones: List<String> = emptyList()
+    val skinTones: List<String> = emptyList(),
+    val entryType: EmojiEntryType = EmojiEntryType.STANDARD_EMOJI
 )
 
 data class EmojiInfo(
@@ -49,10 +50,18 @@ object EmojiCatalog {
     )
 
     val byCategory: Map<EmojiCategory, List<EmojiItem>> = buildMap {
-        val seen = HashSet<String>(1400)
+        val seen = HashSet<String>(1800)
         fun register(category: EmojiCategory, items: List<EmojiItem>) {
             val unique = ArrayList<EmojiItem>(items.size)
-            for (item in items) {
+            for (raw in items) {
+                val extra = EmojiExpandedLibrary.extraAliasesByEmoji[raw.emoji]
+                val enrichedKw = if (extra != null) "${raw.keywords} $extra" else raw.keywords
+                val inferredType = when {
+                    raw.entryType != EmojiEntryType.STANDARD_EMOJI -> raw.entryType
+                    raw.emoji.contains('\u200D') || raw.skinTones.isNotEmpty() || raw.emoji.length > 4 -> EmojiEntryType.EMOJI_SEQUENCE
+                    else -> EmojiEntryType.STANDARD_EMOJI
+                }
+                val item = raw.copy(keywords = enrichedKw, entryType = inferredType)
                 if (item.emoji.isNotBlank() && seen.add(item.emoji)) {
                     unique.add(item)
                 }
@@ -70,16 +79,117 @@ object EmojiCatalog {
         register(EmojiCategory.FLAGS, EmojiFlagsData.allFlags)
     }
 
+    private val expandedUnique: List<EmojiItem> by lazy {
+        val seen = HashSet<String>(300)
+        val out = ArrayList<EmojiItem>(240)
+        for (item in EmojiExpandedLibrary.allExtras()) {
+            if (item.emoji.isNotBlank() && seen.add("${item.entryType.name}:${item.emoji}")) {
+                out.add(item)
+            }
+        }
+        out
+    }
+
     private val allFlat: List<EmojiItem> by lazy {
         byCategory.values.flatten()
     }
 
+    private val allSearchable: List<EmojiItem> by lazy {
+        allFlat + expandedUnique
+    }
+
     private val byEmoji: Map<String, EmojiItem> by lazy {
-        allFlat.associateBy { it.emoji }
+        buildMap(allSearchable.size) {
+            for (item in allSearchable) {
+                putIfAbsent(item.emoji, item)
+            }
+        }
     }
 
     private val searchableIndex: List<Pair<EmojiItem, String>> by lazy {
-        allFlat.map { item -> item to item.keywords.lowercase() }
+        allSearchable.map { item -> item to item.keywords.lowercase() }
+    }
+
+    // Fast inverted exact-token index for instant O(1) lookup on common single-word queries
+    private val invertedTokenIndex: Map<String, List<EmojiItem>> by lazy {
+        val map = HashMap<String, ArrayList<EmojiItem>>(2048)
+        for ((item, kw) in searchableIndex) {
+            val seenTokens = HashSet<String>(8)
+            for (tok in kw.split(' ')) {
+                if (tok.isNotEmpty() && seenTokens.add(tok)) {
+                    map.getOrPut(tok) { ArrayList(8) }.add(item)
+                }
+            }
+        }
+        map
+    }
+
+    private val collectionCache = HashMap<EmojiCollection, List<EmojiItem>>()
+
+    fun itemsForCollection(collection: EmojiCollection): List<EmojiItem> {
+        if (collection == EmojiCollection.ALL) return allFlat
+        collectionCache[collection]?.let { return it }
+        val result = when (collection) {
+            EmojiCollection.ALL -> allFlat
+            EmojiCollection.KAOMOJI -> expandedUnique.filter { it.entryType == EmojiEntryType.KAOMOJI }
+            EmojiCollection.EMOTICONS -> expandedUnique.filter { it.entryType == EmojiEntryType.TEXT_EMOTICON }
+            EmojiCollection.DECORATIVE -> expandedUnique.filter { it.entryType == EmojiEntryType.DECORATIVE_SYMBOL }
+            EmojiCollection.SKIN_TONES -> allFlat.filter { it.skinTones.isNotEmpty() }
+            else -> {
+                val targetKw = EmojiExpandedLibrary.collectionKeywords(collection)
+                allSearchable.filter { item ->
+                    val words = item.keywords.lowercase().split(' ')
+                    words.any { it in targetKw }
+                }.distinctBy { it.emoji }
+            }
+        }
+        collectionCache[collection] = result
+        return result
+    }
+
+    /**
+     * Exact, honest count breakdown separating unique Unicode emojis from valid tone/ZWJ sequences,
+     * kaomoji, text emoticons, decorative symbols, curated combinations, and searchable keyword entries.
+     */
+    fun libraryStats(): EmojiLibraryStats {
+        val uniqueBase = allFlat.count { it.entryType == EmojiEntryType.STANDARD_EMOJI }
+        val seqAndTones = allFlat.sumOf { item ->
+            val extraTones = if (item.skinTones.isNotEmpty()) (item.skinTones.size - 1).coerceAtLeast(0) else 0
+            val isSeq = if (item.entryType == EmojiEntryType.EMOJI_SEQUENCE) 1 else 0
+            extraTones + isSeq
+        }
+        val kaomojiCount = expandedUnique.count { it.entryType == EmojiEntryType.KAOMOJI }
+        val emoticonCount = expandedUnique.count { it.entryType == EmojiEntryType.TEXT_EMOTICON }
+        val decorativeCount = expandedUnique.count { it.entryType == EmojiEntryType.DECORATIVE_SYMBOL }
+        val comboCount = expandedUnique.count { it.entryType == EmojiEntryType.EMOJI_COMBINATION }
+        val totalKeywords = searchableIndex.sumOf { (_, kw) -> kw.split(' ').count { it.isNotBlank() } } +
+            synonymMap.size + synonymMap.values.sumOf { it.size }
+        return EmojiLibraryStats(
+            uniqueBaseEmojis = uniqueBase,
+            validSequenceAndToneVariants = seqAndTones,
+            kaomojiCount = kaomojiCount,
+            textEmoticonCount = emoticonCount,
+            decorativeSymbolCount = decorativeCount,
+            combinationCount = comboCount,
+            totalSearchableKeywordEntries = totalKeywords
+        )
+    }
+
+    fun isValidDisplayableEntry(item: EmojiItem): Boolean {
+        if (item.emoji.isBlank()) return false
+        var i = 0
+        while (i < item.emoji.length) {
+            val ch = item.emoji[i]
+            if (Character.isHighSurrogate(ch)) {
+                if (i + 1 >= item.emoji.length || !Character.isLowSurrogate(item.emoji[i + 1])) return false
+                i += 2
+            } else if (Character.isLowSurrogate(ch)) {
+                return false
+            } else {
+                i++
+            }
+        }
+        return true
     }
 
     private val popularSearchTerms: List<String> = listOf(
@@ -259,7 +369,31 @@ object EmojiCatalog {
         }
 
         val ranked = ArrayList<Pair<EmojiItem, Int>>()
-        for ((item, kw) in searchableIndex) {
+        // Fast path: exact inverted index hit for single token queries without extra substring ambiguity
+        val fastCandidates = if (tokens.size == 1) {
+            val set = LinkedHashSet<EmojiItem>()
+            for (cand in expandedTokens[0]) {
+                invertedTokenIndex[cand]?.let { set.addAll(it) }
+            }
+            if (set.size >= 8) set.toList() else null
+        } else null
+
+        if (fastCandidates != null) {
+            for (item in fastCandidates) {
+                val kw = item.keywords.lowercase()
+                val words = kw.split(' ')
+                var best = 0
+                for (candidate in expandedTokens[0]) {
+                    val isDirect = candidate == tokens[0]
+                    val hit = when {
+                        words.any { it == candidate } -> if (isDirect) 42 else 26
+                        else -> if (isDirect) 28 else 16
+                    }
+                    if (hit > best) best = hit
+                }
+                if (best > 0) ranked.add(item to best)
+            }
+        } else for ((item, kw) in searchableIndex) {
             if (item.emoji == q || stripSkinToneModifiers(item.emoji) == q) {
                 ranked.add(item to 120)
                 continue

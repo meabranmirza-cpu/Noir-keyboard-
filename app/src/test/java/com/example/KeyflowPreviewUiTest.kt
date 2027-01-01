@@ -407,4 +407,68 @@ class KeyflowPreviewUiTest {
         composeRule.waitForIdle()
         assertEquals(KeyboardLayoutMode.ALPHA, controller.layoutMode)
     }
+
+    @Test
+    fun emojiPageReclaimsTopBarShowsIntegratedMenuAndThreeTypeStrip() {
+        val controller = PreviewEditorController()
+        setPreviewContent(controller)
+
+        composeRule.onNodeWithTag("key_emoji").performTouchInput { click() }
+        composeRule.waitForIdle()
+
+        // CandidateBar is hidden in EMOJI mode so top area is fully reclaimed for Search + Menu
+        composeRule.onNodeWithTag("suggestion_slot_0").assertDoesNotExist()
+        composeRule.onNodeWithTag("toggle_three_type_emoji_bar").assertDoesNotExist()
+        composeRule.onNodeWithTag("emoji_search_input").assertExists()
+        composeRule.onNodeWithTag("emoji_menu_button").assertExists()
+        composeRule.onNodeWithTag("emoji_three_type_strip").assertExists()
+        composeRule.onNodeWithTag("emoji_combos_strip").assertExists()
+
+        // Open integrated menu popover, verify contents, then switch collection cleanly
+        composeRule.onNodeWithTag("emoji_search_input").performTextInput("heart")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("emoji_menu_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("emoji_menu_popup").assertExists()
+
+        // Dismiss by tapping menu button again; existing search query stays intact
+        composeRule.onNodeWithTag("emoji_menu_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("emoji_search_clear").assertExists()
+
+        // Return cleanly to ABC
+        composeRule.onNodeWithTag("emoji_abc_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(KeyboardLayoutMode.ALPHA, controller.layoutMode)
+    }
+
+    @Test
+    fun candidateBarTogglesThreeTypeEmojiModeAndBackToWords() {
+        val controller = PreviewEditorController()
+        setPreviewContent(controller)
+
+        // Type text so CandidateBar smart slots + 3-type toggle button appear
+        composeRule.onNodeWithTag("key_en_h").performTouchInput { click() }
+        composeRule.onNodeWithTag("key_en_i").performTouchInput { click() }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("toggle_three_type_emoji_bar").assertExists().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("candidate_tier_text_0").assertExists()
+        composeRule.onNodeWithTag("candidate_tier_feeling_0").assertExists()
+        composeRule.onNodeWithTag("candidate_tier_aesthetic_0").assertExists()
+
+        val beforeLen = controller.textValue.text.length
+        composeRule.onNodeWithTag("candidate_tier_text_0").performClick()
+        composeRule.waitForIdle()
+        assertTrue("Expected tapped 3-type emoji to insert", controller.textValue.text.length > beforeLen)
+
+        // Toggle back to word suggestions
+        composeRule.onNodeWithTag("toggle_three_type_emoji_bar").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("candidate_tier_text_0").assertDoesNotExist()
+        composeRule.onNodeWithTag("suggestion_slot_0").assertExists()
+    }
 }
+

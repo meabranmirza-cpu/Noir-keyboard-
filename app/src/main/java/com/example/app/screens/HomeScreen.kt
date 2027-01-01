@@ -76,6 +76,7 @@ import com.example.app.components.IosSectionHeader
 import com.example.app.components.noirAmbientBackdrop
 import com.example.data.AnimationMode
 import com.example.data.ClipboardItemEntity
+import com.example.data.EmojiDensityMode
 import com.example.data.InputFieldType
 import com.example.data.KeyboardLanguage
 import com.example.data.KeyboardSettings
@@ -115,12 +116,16 @@ fun HomeScreen(
     onSetAnimationMode: (AnimationMode) -> Unit = {},
     onCycleThemePreset: () -> Unit = {},
     onRecordEmoji: (String) -> Unit = {},
+    onEmojiContextSelected: (String, String, List<String>) -> Unit = { g, _, _ -> onRecordEmoji(g) },
     onRecordEmojiCombo: (String) -> Unit = {},
     onToggleFavoriteEmoji: (String) -> Unit = {},
     onSetPreferredSkinTone: (String) -> Unit = {},
+    onEmojiCategoryChanged: (String) -> Unit = {},
+    onSetEmojiDensityMode: (EmojiDensityMode) -> Unit = {},
     onRecordEmojiSearch: (String) -> Unit = {},
     onClearEmojiSearches: () -> Unit = {},
     onClearRecentEmojis: () -> Unit = {},
+    onResetEmojiPersonalization: () -> Unit = onClearRecentEmojis,
     onClipboardPin: (ClipboardItemEntity) -> Unit = {},
     onClipboardPinBatch: (List<Int>, Boolean) -> Unit = { _, _ -> },
     onClipboardDelete: (ClipboardItemEntity) -> Unit = {},
@@ -393,15 +398,21 @@ fun HomeScreen(
                                 previewController.onEmojiSelected(emoji)
                                 onRecordEmoji(emoji)
                             },
+                            onEmojiWithContextSelected = { emoji, contextKey, ignoredEmojis ->
+                                previewController.onEmojiSelected(emoji)
+                                onEmojiContextSelected(emoji, contextKey, ignoredEmojis)
+                            },
                             onEmojiComboSelected = { combo ->
                                 previewController.onEmojiSelected(combo)
                                 onRecordEmojiCombo(combo)
                             },
                             onToggleFavoriteEmoji = onToggleFavoriteEmoji,
                             onSetPreferredSkinTone = onSetPreferredSkinTone,
+                            onEmojiCategoryChanged = onEmojiCategoryChanged,
                             onRecordEmojiSearch = onRecordEmojiSearch,
                             onClearEmojiSearches = onClearEmojiSearches,
                             onClearRecentEmojis = onClearRecentEmojis,
+                            onResetEmojiPersonalization = onResetEmojiPersonalization,
                             onToggleEmoji = previewController::toggleEmoji,
                             onToggleClipboard = previewController::toggleClipboard,
                             onToggleTextEdit = previewController::toggleTextEdit,
@@ -444,7 +455,13 @@ fun HomeScreen(
                             },
                             onSetOneHanded = onSetOneHanded,
                             onSetTabletLayout = onSetTabletLayout,
-                            onQuickToggle = onSetToggle,
+                            onQuickToggle = { key, enabled ->
+                                if (key == "emoji_density_compact") {
+                                    onSetEmojiDensityMode(if (enabled) EmojiDensityMode.COMPACT else EmojiDensityMode.COMFORTABLE)
+                                } else {
+                                    onSetToggle(key, enabled)
+                                }
+                            },
                             onQuickHeightScale = onSetHeightScale,
                             onQuickAnimationMode = onSetAnimationMode,
                             onQuickCycleTheme = onCycleThemePreset,

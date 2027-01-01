@@ -155,6 +155,23 @@ enum class EmojiDensityMode(val label: String) {
     COMPACT("Compact")
 }
 
+enum class HapticProfile(val label: String, val presetStrength: Float) {
+    LIGHT("Light", 0.30f),
+    MEDIUM("Medium", 0.55f),
+    STRONG("Strong", 0.85f)
+}
+
+enum class EmojiStylePreference(val label: String) {
+    AUTO("Auto"),
+    MINIMAL("Minimal"),
+    CUTE("Cute"),
+    FUNNY("Funny"),
+    ROMANTIC("Romantic"),
+    AESTHETIC("Aesthetic"),
+    DRAMATIC("Dramatic"),
+    FORMAL("Formal")
+}
+
 data class KeyboardSettings(
     // Appearance & Liquid Glass
     val appearanceMode: AppearanceMode = AppearanceMode.AUTOMATIC,
@@ -186,6 +203,7 @@ data class KeyboardSettings(
     val soundVolume: Float = 0.45f,
     val hapticsEnabled: Boolean = true,
     val hapticStrength: Float = 0.5f,
+    val hapticProfile: HapticProfile = HapticProfile.MEDIUM,
     val specialKeyFeedback: Boolean = true,
     val hapticKeypress: Boolean = true,
     val hapticLongPress: Boolean = true,
@@ -225,12 +243,18 @@ data class KeyboardSettings(
     val showEmojiKey: Boolean = true,
     val showSkinToneHints: Boolean = true,
     val emojiSuggestionsEnabled: Boolean = true,
+    val threeTypeEmojiBarEnabled: Boolean = true,
+    val personalEmojiLearningEnabled: Boolean = true,
+    val emojiStylePreference: EmojiStylePreference = EmojiStylePreference.AUTO,
     val emojiSizeScale: Float = 1.0f, // 0.85f .. 1.25f
     val emojiDensityMode: EmojiDensityMode = EmojiDensityMode.COMFORTABLE,
     val emojiSpacingDp: Float = 4.0f, // 2.0f .. 10.0f
     val preferredSkinToneSuffix: String = "",
+    val lastEmojiCategory: String = "smileys",
     val recentEmojiSearches: List<String> = emptyList(),
     val emojiComboCounts: Map<String, Int> = emptyMap(),
+    val emojiIgnoredCounts: Map<String, Int> = emptyMap(),
+    val emojiContextPrefs: Map<String, String> = emptyMap(),
     val clipboardHistoryEnabled: Boolean = true,
     val clipboardMaxItems: Int = 20,
     val clipboardRetentionHours: Int = 3,

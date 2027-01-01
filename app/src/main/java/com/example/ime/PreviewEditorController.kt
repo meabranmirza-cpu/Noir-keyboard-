@@ -84,6 +84,9 @@ class PreviewEditorController(
     var emojiSuggestions by mutableStateOf(listOf("😊", "✨", "👍"))
         private set
 
+    var threeTypeEmojiSuggestions by mutableStateOf(ThreeTypeEmojiSuggestions.DEFAULT)
+        private set
+
     var suggestedEmojiCombos by mutableStateOf(EmojiSenseEngine.defaultCombinations.take(8))
         private set
 
@@ -201,6 +204,7 @@ class PreviewEditorController(
             leftSuggestion = leftSuggestion,
             middleSuggestion = middleSuggestion,
             emojiSuggestions = emojiSuggestions,
+            threeTypeEmojiSuggestions = threeTypeEmojiSuggestions,
             suggestedEmojiCombos = suggestedEmojiCombos,
             pasteSuggestion = if (isSensitive) null else pasteSuggestion,
             inlineHint = inlineHint,
@@ -777,11 +781,19 @@ class PreviewEditorController(
         leftSuggestion = res.leftSuggestion
         middleSuggestion = res.middleSuggestion
         emojiSuggestions = res.emojiSuggestions
+        val parsedEmoji = ThreeTypeEmojiEngine.parseContext(
+            sentenceBeforeCursor = before,
+            currentWord = curr,
+            isBanglaContext = activeLanguage == KeyboardLanguage.BANGLA
+        )
+        threeTypeEmojiSuggestions = if (currentSettings.emojiSuggestionsEnabled && !isSensitiveField()) {
+            ThreeTypeEmojiEngine.analyzeParsed(parsedEmoji, currentSettings)
+        } else ThreeTypeEmojiSuggestions.DEFAULT
         suggestedEmojiCombos = EmojiSenseEngine.suggestCombinations(
             sentenceBeforeCursor = before,
             currentWord = curr,
             learnedCombos = currentSettings.frequentCombos(8),
-            isBanglaContext = activeLanguage == KeyboardLanguage.BANGLA
+            isBanglaContext = parsedEmoji.isBangla
         )
         pendingAutoCorrection = res.autoCorrection
         val candidateHint = listOf(res.leftSuggestion, res.middleSuggestion).firstOrNull {

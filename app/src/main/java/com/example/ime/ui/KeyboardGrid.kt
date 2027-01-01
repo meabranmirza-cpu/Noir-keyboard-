@@ -325,7 +325,7 @@ fun KeyboardGrid(
         val lookup = currentKeyLookup
         var exact: KeyLayoutEntry? = null
         var bestEntry: KeyLayoutEntry? = null
-        var bestDist = Float.MAX_VALUE
+        var bestScore = Float.MAX_VALUE
 
         for (raw in keyRects.values) {
             val fresh = lookup[raw.key.id] ?: continue
@@ -350,14 +350,18 @@ fun KeyboardGrid(
                 else -> 0f
             }
             val d = hypot(dx, dy)
-            if (d <= maxGapPx && d < bestDist) {
-                bestDist = d
-                bestEntry = raw.copy(
-                    key = fresh.first,
-                    rowIndex = fresh.second,
-                    keyIndex = fresh.third.first,
-                    rowSize = fresh.third.second
-                )
+            if (d <= maxGapPx) {
+                val centerDist = hypot(pos.x - b.center.x, pos.y - b.center.y)
+                val score = d + centerDist * 0.04f
+                if (score < bestScore) {
+                    bestScore = score
+                    bestEntry = raw.copy(
+                        key = fresh.first,
+                        rowIndex = fresh.second,
+                        keyIndex = fresh.third.first,
+                        rowSize = fresh.third.second
+                    )
+                }
             }
         }
         return exact ?: bestEntry

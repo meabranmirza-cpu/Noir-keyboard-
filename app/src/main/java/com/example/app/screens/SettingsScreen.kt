@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
@@ -44,6 +46,7 @@ import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -75,6 +78,8 @@ import com.example.app.components.IosSliderRow
 import com.example.app.components.IosToggleRow
 import com.example.app.components.noirAmbientBackdrop
 import com.example.data.AnimationMode
+import com.example.data.EmojiStylePreference
+import com.example.data.HapticProfile
 import com.example.data.KeyboardSettings
 import com.example.data.TabletLayoutMode
 import kotlin.math.roundToInt
@@ -89,11 +94,13 @@ fun SettingsScreen(
     onSetAnimationMode: (AnimationMode) -> Unit = {},
     onSetFloat: (String, Float) -> Unit,
     onSetHapticStrength: (Float) -> Unit,
+    onSetHapticProfile: (HapticProfile) -> Unit = {},
     onSetHeightScale: (Float) -> Unit,
     onSetTabletLayout: (TabletLayoutMode) -> Unit,
     onClearRecentEmojis: () -> Unit,
     onClearEmojiPersonalization: (Boolean) -> Unit = { onClearRecentEmojis() },
     onSetEmojiDensityMode: (com.example.data.EmojiDensityMode) -> Unit = {},
+    onSetEmojiStylePreference: (EmojiStylePreference) -> Unit = {},
     onResetDictionary: () -> Unit,
     onNavigateLiquidGlass: () -> Unit,
     onNavigateAppearance: () -> Unit,
@@ -355,7 +362,7 @@ fun SettingsScreen(
         }
 
         // C. Feedback & Motion
-        if (matches("feedback", "motion", "sound", "volume", "haptic", "vibrat", "special", "preview", "toolbar", "animation", "visual", "balanced", "performance", "reduce", "intensity")) {
+        if (matches("feedback", "motion", "sound", "volume", "haptic", "vibrat", "profile", "light", "medium", "strong", "special", "preview", "toolbar", "animation", "visual", "balanced", "performance", "reduce", "intensity")) {
         item {
             IosSectionHeader("Feedback & Motion")
             IosGroupedCard {
@@ -387,6 +394,23 @@ fun SettingsScreen(
                     onCheckedChange = { onSetToggle("haptics", it) }
                 )
                 if (settings.hapticsEnabled) {
+                    IosRowDivider()
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Haptic Profile",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        val hProfiles = HapticProfile.entries
+                        IosSegmentedPicker(
+                            options = hProfiles.map { it.label },
+                            selectedIndex = hProfiles.indexOf(settings.hapticProfile).coerceAtLeast(0),
+                            onSelected = { onSetHapticProfile(hProfiles[it]) }
+                        )
+                    }
                     IosRowDivider()
                     IosSliderRow(
                         title = "Haptic Strength",
@@ -489,7 +513,7 @@ fun SettingsScreen(
         }
 
         // D. Emoji, Clipboard & Dictation
-        if (matches("emoji", "skin", "recent", "grid", "density", "spacing", "size", "compact", "comfortable", "combo", "clipboard", "paste", "history", "retention", "expire", "voice", "dictation", "mic", "speech", "translate")) {
+        if (matches("emoji", "skin", "recent", "grid", "density", "spacing", "size", "compact", "comfortable", "combo", "three-type", "style", "learning", "personal", "intelligent", "clipboard", "paste", "history", "retention", "expire", "voice", "dictation", "mic", "speech", "translate")) {
         item {
             IosSectionHeader("Emoji, Clipboard & Dictation")
             IosGroupedCard {
@@ -506,6 +530,47 @@ fun SettingsScreen(
                     checked = settings.emojiSuggestionsEnabled,
                     onCheckedChange = { onSetToggle("emoji_suggestions", it) }
                 )
+                IosRowDivider()
+                IosToggleRow(
+                    title = "Three-Type Emoji Bar",
+                    subtitle = "Show Text Match, Feeling & Aesthetic groups in parallel",
+                    checked = settings.threeTypeEmojiBarEnabled,
+                    tag = "toggle_three_type_emoji_bar",
+                    onCheckedChange = { onSetToggle("three_type_emoji_bar", it) }
+                )
+                IosRowDivider()
+                IosToggleRow(
+                    title = "Personal Emoji Learning",
+                    subtitle = "Adapt ranking locally from usage (off in password fields)",
+                    checked = settings.personalEmojiLearningEnabled,
+                    tag = "toggle_personal_emoji_learning",
+                    onCheckedChange = { onSetToggle("personal_emoji_learning", it) }
+                )
+                IosRowDivider()
+                Column(
+                    modifier = Modifier.padding(vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Emoji Style Preference",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 14.dp)
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(EmojiStylePreference.entries) { stylePref ->
+                            FilterChip(
+                                selected = settings.emojiStylePreference == stylePref,
+                                onClick = { onSetEmojiStylePreference(stylePref) },
+                                label = { Text(stylePref.label) },
+                                modifier = Modifier.testTag("emoji_style_${stylePref.name.lowercase()}")
+                            )
+                        }
+                    }
+                }
                 IosRowDivider()
                 IosToggleRow(
                     title = "Skin-Tone Variations",

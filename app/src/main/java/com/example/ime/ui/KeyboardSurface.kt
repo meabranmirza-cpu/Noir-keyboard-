@@ -93,12 +93,15 @@ fun KeyboardSurface(
     onRemoveDuplicateWord: () -> Unit = {},
     onUndoCorrection: () -> Unit,
     onEmojiSelected: (String) -> Unit,
+    onEmojiWithContextSelected: (String, String, List<String>) -> Unit = { g, _, _ -> onEmojiSelected(g) },
     onEmojiComboSelected: (String) -> Unit = onEmojiSelected,
     onToggleFavoriteEmoji: (String) -> Unit = {},
     onSetPreferredSkinTone: (String) -> Unit = {},
+    onEmojiCategoryChanged: (String) -> Unit = {},
     onRecordEmojiSearch: (String) -> Unit = {},
     onClearEmojiSearches: () -> Unit = {},
     onClearRecentEmojis: () -> Unit = {},
+    onResetEmojiPersonalization: () -> Unit = onClearRecentEmojis,
     onToggleEmoji: () -> Unit,
     onToggleClipboard: () -> Unit,
     onToggleTextEdit: () -> Unit = {},
@@ -263,7 +266,11 @@ fun KeyboardSurface(
                 }
             }
 
-            if (state.layoutMode != KeyboardLayoutMode.NUMBER_PAD) {
+            val candidateBarHeight = 46.dp
+            val utilityStripHeight = 42.dp
+            val emojiReclaimedHeight = panelHeight + candidateBarHeight + utilityStripHeight
+
+            if (state.layoutMode != KeyboardLayoutMode.NUMBER_PAD && state.layoutMode != KeyboardLayoutMode.EMOJI) {
                 val allowSug = state.settings.predictiveTextEnabled && state.editorContext.allowSuggestions
                 CandidateBar(
                     colors = colors,
@@ -273,6 +280,8 @@ fun KeyboardSurface(
                     leftSuggestion = if (allowSug) state.leftSuggestion else "",
                     middleSuggestion = if (allowSug) state.middleSuggestion else "",
                     emojiSuggestions = if (allowSug && state.settings.emojiSuggestionsEnabled) state.emojiSuggestions else emptyList(),
+                    threeTypeEmojiSuggestions = state.threeTypeEmojiSuggestions,
+                    threeTypeEmojiBarEnabled = allowSug && state.settings.emojiSuggestionsEnabled && state.settings.threeTypeEmojiBarEnabled,
                     pasteSuggestion = if (state.settings.clipboardHistoryEnabled && !state.editorContext.isPasswordOrSensitive) {
                         state.pasteSuggestion
                     } else null,
@@ -290,6 +299,13 @@ fun KeyboardSurface(
                     isPasswordField = state.editorContext.isPasswordOrSensitive,
                     isCursorDragActive = state.isCursorDragActive,
                     onSuggestionClick = onSuggestionSelected,
+                    onThreeTypeEmojiClick = { glyph ->
+                        onEmojiWithContextSelected(
+                            glyph,
+                            state.threeTypeEmojiSuggestions.contextKey,
+                            state.threeTypeEmojiSuggestions.allDisplayed()
+                        )
+                    },
                     onPasteSuggestionClick = onPasteSuggestionClick,
                     onDismissPasteSuggestion = onDismissPasteSuggestion,
                     onRemoveDuplicateClick = onRemoveDuplicateWord,
@@ -351,20 +367,30 @@ fun KeyboardSurface(
                                 frequentEmojis = state.settings.frequentEmojis(),
                                 favoriteEmojis = state.settings.favoriteEmojis,
                                 suggestedCombos = state.suggestedEmojiCombos,
+                                threeTypeSuggestions = state.threeTypeEmojiSuggestions,
+                                threeTypeBarEnabled = state.settings.threeTypeEmojiBarEnabled && !state.editorContext.isPasswordOrSensitive,
+                                personalLearningEnabled = state.settings.personalEmojiLearningEnabled,
                                 recentSearches = state.settings.recentEmojiSearches,
                                 preferredSkinToneSuffix = state.settings.preferredSkinToneSuffix,
+                                initialCategoryId = state.settings.lastEmojiCategory,
                                 emojiSizeScale = state.settings.emojiSizeScale,
                                 emojiDensityMode = state.settings.emojiDensityMode,
                                 emojiSpacingDp = state.settings.emojiSpacingDp,
                                 showSkinToneHints = state.settings.showSkinToneHints,
-                                panelHeight = panelHeight,
+                                panelHeight = emojiReclaimedHeight,
                                 onEmojiSelected = onEmojiSelected,
+                                onEmojiWithContextSelected = onEmojiWithContextSelected,
                                 onComboSelected = onEmojiComboSelected,
                                 onToggleFavorite = onToggleFavoriteEmoji,
                                 onPreferredSkinToneSelected = onSetPreferredSkinTone,
+                                onCategoryChanged = onEmojiCategoryChanged,
+                                onTogglePersonalLearning = { enabled -> onQuickToggle("personal_emoji_learning", enabled) },
+                                onSetDensityMode = { mode -> onQuickToggle("emoji_density_compact", mode == com.example.data.EmojiDensityMode.COMPACT) },
                                 onSearchCommitted = onRecordEmojiSearch,
                                 onClearSearches = onClearEmojiSearches,
                                 onClearRecentEmojis = onClearRecentEmojis,
+                                onResetEmojiPersonalization = onResetEmojiPersonalization,
+                                onOpenSettings = onOpenSettings,
                                 onBackspace = {
                                     onKeyPress(KeySpec("backspace", "", type = KeyType.BACKSPACE, isDarkKey = true))
                                 },

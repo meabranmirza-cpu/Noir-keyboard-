@@ -243,6 +243,25 @@ class KeyflowViewModel(application: Application) : AndroidViewModel(application)
         repo.recordEmojiCombo(combo)
     }
 
+    fun setHapticProfile(profile: com.example.data.HapticProfile) = viewModelScope.launch {
+        repo.updateHapticProfile(profile)
+    }
+
+    fun setEmojiStylePreference(style: com.example.data.EmojiStylePreference) = viewModelScope.launch {
+        repo.updateEmojiStylePreference(style)
+    }
+
+    fun setLastEmojiCategory(categoryId: String) = viewModelScope.launch {
+        repo.updateLastEmojiCategory(categoryId)
+    }
+
+    fun recordEmojiContextSelection(emoji: String, contextKey: String, ignoredEmojis: List<String> = emptyList()) =
+        viewModelScope.launch {
+            if (settings.value.personalEmojiLearningEnabled) {
+                repo.recordEmojiContextSelection(emoji, contextKey, ignoredEmojis)
+            }
+        }
+
     fun resetDictionary() = viewModelScope.launch {
         repo.clearLearnedWords()
     }

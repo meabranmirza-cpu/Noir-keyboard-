@@ -48,6 +48,7 @@ data class KeyboardUiState(
     val leftSuggestion: String = "I",
     val middleSuggestion: String = "The",
     val emojiSuggestions: List<String> = listOf("😊", "👍", "✨"),
+    val threeTypeEmojiSuggestions: ThreeTypeEmojiSuggestions = ThreeTypeEmojiSuggestions.DEFAULT,
     val suggestedEmojiCombos: List<String> = EmojiSenseEngine.defaultCombinations.take(8),
     val pasteSuggestion: ClipboardItemEntity? = null,
     val inlineHint: String? = null,
@@ -537,8 +538,28 @@ class KeyboardController(
         scope.launch { repository.clearEmojiSearches() }
     }
 
+    fun onEmojiWithContextSelected(emoji: String, contextKey: String, displayedList: List<String>) {
+        val state = _uiState.value
+        onEmojiSelected(emoji)
+        if (!state.editorContext.isPasswordOrSensitive && state.settings.personalEmojiLearningEnabled) {
+            scope.launch {
+                repository.recordEmojiContextSelection(emoji, contextKey, displayedList)
+            }
+        }
+    }
+
+    fun setEmojiCategory(categoryId: String) {
+        scope.launch { repository.updateLastEmojiCategory(categoryId) }
+    }
+
     fun clearRecentEmojis() {
+        ThreeTypeEmojiEngine.clearCache()
         scope.launch { repository.clearRecentEmojis() }
+    }
+
+    fun resetEmojiPersonalization() {
+        ThreeTypeEmojiEngine.clearCache()
+        scope.launch { repository.clearEmojiPersonalization(includeFavorites = false) }
     }
 
     fun setPerformanceTier(tier: PerformanceTier) {
@@ -614,7 +635,16 @@ class KeyboardController(
     }
 
     fun setQuickToggle(key: String, value: Boolean) {
-        scope.launch { repository.setToggle(key, value) }
+        scope.launch {
+            if (key == "emoji_density_compact") {
+                repository.updateEmojiDensityMode(
+                    if (value) com.example.data.EmojiDensityMode.COMPACT
+                    else com.example.data.EmojiDensityMode.COMFORTABLE
+                )
+            } else {
+                repository.setToggle(key, value)
+            }
+        }
     }
 
     fun setQuickHeightScale(scale: Float) {
@@ -1177,11 +1207,20 @@ class KeyboardController(
                 sentenceBeforeCursor = before
             )
 
+            val parsedEmojiCtx = ThreeTypeEmojiEngine.parseContext(
+                sentenceBeforeCursor = before,
+                currentWord = currentWord,
+                isBanglaContext = snapSettings.activeLanguage == KeyboardLanguage.BANGLA
+            )
+            val threeType = if (snapSettings.emojiSuggestionsEnabled && !snapContext.isPasswordOrSensitive) {
+                ThreeTypeEmojiEngine.analyzeParsed(parsedEmojiCtx, snapSettings)
+            } else ThreeTypeEmojiSuggestions.DEFAULT
+
             val combos = EmojiSenseEngine.suggestCombinations(
                 sentenceBeforeCursor = before,
                 currentWord = currentWord,
                 learnedCombos = snapSettings.frequentCombos(8),
-                isBanglaContext = snapSettings.activeLanguage == KeyboardLanguage.BANGLA
+                isBanglaContext = parsedEmojiCtx.isBangla
             )
 
             // Discard stale prediction if a newer keystroke arrived while computing
@@ -1200,6 +1239,7 @@ class KeyboardController(
                     leftSuggestion = result.leftSuggestion,
                     middleSuggestion = result.middleSuggestion,
                     emojiSuggestions = result.emojiSuggestions,
+                    threeTypeEmojiSuggestions = threeType,
                     suggestedEmojiCombos = combos,
                     pendingAutoCorrection = result.autoCorrection,
                     currentWord = currentWord,

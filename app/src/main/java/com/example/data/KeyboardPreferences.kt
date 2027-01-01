@@ -98,6 +98,13 @@ class KeyboardPreferences(private val context: Context) {
         val HAPTIC_BACKSPACE = booleanPreferencesKey("haptic_backspace")
         val HAPTIC_EMOJI = booleanPreferencesKey("haptic_emoji")
         val HAPTIC_TOOLBAR = booleanPreferencesKey("haptic_toolbar")
+        val HAPTIC_PROFILE = stringPreferencesKey("haptic_profile")
+        val THREE_TYPE_EMOJI_BAR = booleanPreferencesKey("three_type_emoji_bar")
+        val PERSONAL_EMOJI_LEARNING = booleanPreferencesKey("personal_emoji_learning")
+        val EMOJI_STYLE_PREF = stringPreferencesKey("emoji_style_pref")
+        val LAST_EMOJI_CATEGORY = stringPreferencesKey("last_emoji_category")
+        val EMOJI_IGNORED_COUNTS = stringPreferencesKey("emoji_ignored_counts")
+        val EMOJI_CONTEXT_PREFS = stringPreferencesKey("emoji_context_prefs")
     }
 
     val settingsFlow: Flow<KeyboardSettings> = context.keyboardDataStore.data
@@ -157,6 +164,17 @@ class KeyboardPreferences(private val context: Context) {
                 ?.let { runCatching { EmojiDensityMode.valueOf(it) }.getOrNull() }
                 ?: EmojiDensityMode.COMFORTABLE
 
+            val hapticProfile = prefs[Keys.HAPTIC_PROFILE]
+                ?.let { runCatching { HapticProfile.valueOf(it) }.getOrNull() }
+                ?: HapticProfile.MEDIUM
+
+            val emojiStylePref = prefs[Keys.EMOJI_STYLE_PREF]
+                ?.let { runCatching { EmojiStylePreference.valueOf(it) }.getOrNull() }
+                ?: EmojiStylePreference.AUTO
+
+            val emojiIgnoredCounts = decodeEmojiCounts(prefs[Keys.EMOJI_IGNORED_COUNTS].orEmpty())
+            val emojiContextPrefs = decodeStringMap(prefs[Keys.EMOJI_CONTEXT_PREFS].orEmpty())
+
             val themePreset = prefs[Keys.THEME_PRESET]
                 ?.let { runCatching { KeyboardThemePreset.valueOf(it) }.getOrNull() }
                 ?: KeyboardThemePreset.LIQUID_GLASS
@@ -195,6 +213,7 @@ class KeyboardPreferences(private val context: Context) {
                 soundVolume = (prefs[Keys.SOUND_VOLUME] ?: 0.45f).coerceIn(0.1f, 1.0f),
                 hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
                 hapticStrength = (prefs[Keys.HAPTIC_STRENGTH] ?: 0.5f).coerceIn(0.1f, 1.0f),
+                hapticProfile = hapticProfile,
                 specialKeyFeedback = prefs[Keys.SPECIAL_KEY_FEEDBACK] ?: true,
                 hapticKeypress = prefs[Keys.HAPTIC_KEYPRESS] ?: true,
                 hapticLongPress = prefs[Keys.HAPTIC_LONG_PRESS] ?: true,
@@ -230,12 +249,18 @@ class KeyboardPreferences(private val context: Context) {
                 showEmojiKey = prefs[Keys.SHOW_EMOJI_KEY] ?: true,
                 showSkinToneHints = prefs[Keys.SHOW_SKIN_TONE_HINTS] ?: true,
                 emojiSuggestionsEnabled = prefs[Keys.EMOJI_SUGGESTIONS] ?: true,
+                threeTypeEmojiBarEnabled = prefs[Keys.THREE_TYPE_EMOJI_BAR] ?: true,
+                personalEmojiLearningEnabled = prefs[Keys.PERSONAL_EMOJI_LEARNING] ?: true,
+                emojiStylePreference = emojiStylePref,
                 emojiSizeScale = (prefs[Keys.EMOJI_SIZE_SCALE] ?: 1.0f).coerceIn(0.85f, 1.25f),
                 emojiDensityMode = emojiDensity,
                 emojiSpacingDp = (prefs[Keys.EMOJI_SPACING_DP] ?: 4.0f).coerceIn(2.0f, 10.0f),
                 preferredSkinToneSuffix = prefs[Keys.PREFERRED_SKIN_TONE].orEmpty(),
+                lastEmojiCategory = prefs[Keys.LAST_EMOJI_CATEGORY].orEmpty().ifBlank { "smileys" },
                 recentEmojiSearches = recentEmojiSearches,
                 emojiComboCounts = emojiComboCounts,
+                emojiIgnoredCounts = emojiIgnoredCounts,
+                emojiContextPrefs = emojiContextPrefs,
                 clipboardHistoryEnabled = prefs[Keys.CLIPBOARD_ENABLED] ?: true,
                 clipboardMaxItems = (prefs[Keys.CLIPBOARD_MAX_ITEMS] ?: 20).coerceIn(5, 50),
                 clipboardRetentionHours = ClipboardRetention.normalizeHours(
@@ -473,6 +498,8 @@ class KeyboardPreferences(private val context: Context) {
                 "haptic_backspace" -> prefs[Keys.HAPTIC_BACKSPACE] = value
                 "haptic_emoji" -> prefs[Keys.HAPTIC_EMOJI] = value
                 "haptic_toolbar" -> prefs[Keys.HAPTIC_TOOLBAR] = value
+                "three_type_emoji_bar" -> prefs[Keys.THREE_TYPE_EMOJI_BAR] = value
+                "personal_emoji_learning" -> prefs[Keys.PERSONAL_EMOJI_LEARNING] = value
             }
         }
     }
@@ -561,8 +588,59 @@ class KeyboardPreferences(private val context: Context) {
             prefs[Keys.EMOJI_COMBO_COUNTS] = ""
             prefs[Keys.RECENT_EMOJI_SEARCHES] = ""
             prefs[Keys.PREFERRED_SKIN_TONE] = ""
+            prefs[Keys.EMOJI_IGNORED_COUNTS] = ""
+            prefs[Keys.EMOJI_CONTEXT_PREFS] = ""
+            prefs[Keys.EMOJI_STYLE_PREF] = EmojiStylePreference.AUTO.name
             if (includeFavorites) {
                 prefs[Keys.FAVORITE_EMOJIS] = ""
+            }
+        }
+    }
+
+    suspend fun updateHapticProfile(profile: HapticProfile) {
+        context.keyboardDataStore.edit { prefs ->
+            prefs[Keys.HAPTIC_PROFILE] = profile.name
+            prefs[Keys.HAPTIC_STRENGTH] = profile.presetStrength
+        }
+    }
+
+    suspend fun updateEmojiStylePreference(style: EmojiStylePreference) {
+        context.keyboardDataStore.edit { it[Keys.EMOJI_STYLE_PREF] = style.name }
+    }
+
+    suspend fun updateLastEmojiCategory(categoryId: String) {
+        context.keyboardDataStore.edit { it[Keys.LAST_EMOJI_CATEGORY] = categoryId.take(24) }
+    }
+
+    suspend fun recordEmojiContextSelection(emoji: String, contextKey: String, ignoredEmojis: List<String> = emptyList()) {
+        val cleanCtx = contextKey.trim().lowercase().take(28)
+        context.keyboardDataStore.edit { prefs ->
+            if (cleanCtx.isNotEmpty()) {
+                val map = decodeStringMap(prefs[Keys.EMOJI_CONTEXT_PREFS].orEmpty()).toMutableMap()
+                val existing = map[cleanCtx]
+                    ?.split(",")
+                    ?.filter { it.isNotBlank() }
+                    .orEmpty()
+                val updated = (listOf(emoji) + existing.filterNot { it == emoji }).take(4)
+                map[cleanCtx] = updated.joinToString(",")
+                val trimmed = if (map.size > 64) {
+                    map.entries.toList().takeLast(64).associate { it.key to it.value }
+                } else map
+                prefs[Keys.EMOJI_CONTEXT_PREFS] = encodeStringMap(trimmed)
+            }
+            if (ignoredEmojis.isNotEmpty()) {
+                val ignored = decodeEmojiCounts(prefs[Keys.EMOJI_IGNORED_COUNTS].orEmpty()).toMutableMap()
+                ignoredEmojis.take(6).forEach { cand ->
+                    if (cand.isNotBlank() && cand != emoji) {
+                        ignored[cand] = (ignored[cand] ?: 0) + 1
+                    }
+                }
+                ignored.remove(emoji)
+                val trimmedIgnored = ignored.entries
+                    .sortedByDescending { it.value }
+                    .take(80)
+                    .associate { it.key to it.value }
+                prefs[Keys.EMOJI_IGNORED_COUNTS] = encodeEmojiCounts(trimmedIgnored)
             }
         }
     }
@@ -697,6 +775,21 @@ class KeyboardPreferences(private val context: Context) {
                 val parts = entry.split(FIELD_SEP)
                 if (parts.size == 2 && parts[0].isNotBlank()) {
                     parts[1].toIntOrNull()?.takeIf { it > 0 }?.let { out[parts[0]] = it }
+                }
+            }
+            return out
+        }
+
+        private fun encodeStringMap(map: Map<String, String>): String =
+            map.entries.joinToString(REC_SEP) { "${it.key}$FIELD_SEP${it.value}" }
+
+        private fun decodeStringMap(raw: String): Map<String, String> {
+            if (raw.isBlank()) return emptyMap()
+            val out = LinkedHashMap<String, String>()
+            raw.split(REC_SEP).forEach { entry ->
+                val parts = entry.split(FIELD_SEP)
+                if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+                    out[parts[0]] = parts[1]
                 }
             }
             return out

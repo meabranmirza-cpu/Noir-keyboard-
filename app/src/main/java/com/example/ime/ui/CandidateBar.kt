@@ -68,6 +68,7 @@ import androidx.compose.ui.window.PopupProperties
 import com.example.data.ClipboardItemEntity
 import com.example.data.KeyboardLanguage
 import com.example.data.KeyboardLayoutMode
+import com.example.ime.ThreeTypeEmojiSuggestions
 import com.example.ime.UndoCorrection
 import com.example.ime.VoiceState
 import com.example.ui.theme.BanglaFontFamily
@@ -83,6 +84,8 @@ fun CandidateBar(
     leftSuggestion: String = "",
     middleSuggestion: String = "",
     emojiSuggestions: List<String> = emptyList(),
+    threeTypeEmojiSuggestions: ThreeTypeEmojiSuggestions = ThreeTypeEmojiSuggestions.DEFAULT,
+    threeTypeEmojiBarEnabled: Boolean = false,
     pasteSuggestion: ClipboardItemEntity? = null,
     currentWord: String = "",
     duplicateWord: String? = null,
@@ -98,6 +101,7 @@ fun CandidateBar(
     isPasswordField: Boolean,
     isCursorDragActive: Boolean,
     onSuggestionClick: (String) -> Unit,
+    onThreeTypeEmojiClick: (String) -> Unit = onSuggestionClick,
     onPasteSuggestionClick: (ClipboardItemEntity) -> Unit = {},
     onDismissPasteSuggestion: () -> Unit = {},
     onRemoveDuplicateClick: () -> Unit = {},
@@ -112,6 +116,7 @@ fun CandidateBar(
 ) {
     val barFont = if (language == KeyboardLanguage.BANGLA) BanglaFontFamily else InterFontFamily
     var showEmojiAlts by remember { mutableStateOf(false) }
+    var showThreeTypeMode by remember { mutableStateOf(false) }
 
     // Resolve the strict 3-slot model:
     // Slot 0 (Left): Correct Word Sense
@@ -295,6 +300,48 @@ fun CandidateBar(
                 }
             }
 
+            showThreeTypeMode && threeTypeEmojiBarEnabled && !isPasswordField && layoutMode == KeyboardLayoutMode.ALPHA -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight()
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    ThreeTypeEmojiStrip(
+                        suggestions = threeTypeEmojiSuggestions,
+                        colors = colors,
+                        slotTagPrefix = "candidate_tier",
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        onEmojiClick = onThreeTypeEmojiClick
+                    )
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(colors.chipBg.copy(alpha = 0.72f))
+                            .clickable { showThreeTypeMode = false }
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Switch back to word suggestions"
+                            }
+                            .testTag("toggle_three_type_emoji_bar"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = null,
+                            tint = colors.keyText,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+            }
+
             (hasSmartSlots || showPasteChip) && layoutMode == KeyboardLayoutMode.ALPHA -> {
                 val barKey = Triple(resolvedLeft, resolvedMiddle, resolvedEmojis)
                 Row(
@@ -305,6 +352,30 @@ fun CandidateBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    if (threeTypeEmojiBarEnabled && !isPasswordField && !showPasteChip) {
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(colors.chipBg.copy(alpha = 0.50f))
+                                .clickable { showThreeTypeMode = true }
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = "Show three-type emoji suggestions"
+                                }
+                                .testTag("toggle_three_type_emoji_bar"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.EmojiEmotions,
+                                contentDescription = null,
+                                tint = colors.accent.copy(alpha = 0.90f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+
                     // Strict 3-part suggestion capsule (always keeps Left / Middle / Right Emoji slots visible)
                     Box(
                         modifier = Modifier

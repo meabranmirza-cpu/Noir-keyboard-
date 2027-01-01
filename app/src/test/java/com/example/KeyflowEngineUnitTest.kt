@@ -1085,4 +1085,113 @@ class KeyflowEngineUnitTest {
         val masterOff = customHaptics.copy(hapticsEnabled = false)
         assertTrue(!com.example.ime.HapticCategory.KEYPRESS.isEnabledIn(masterOff))
     }
+
+    @Test
+    fun threeTypeEmojiEngineSeparatesGroupsAndPreventsDuplicates() {
+        com.example.ime.ThreeTypeEmojiEngine.clearCache()
+        val settings = com.example.data.KeyboardSettings()
+        val sentences = listOf(
+            "I am missing you so much",
+            "Today was a beautiful day",
+            "I am angry with you",
+            "I am not happy",
+            "আমি তোমাকে ভালোবাসি",
+            "mon kharap",
+            "yeah right"
+        )
+        sentences.forEach { sentence ->
+            val result = com.example.ime.ThreeTypeEmojiEngine.analyze(sentence, settings = settings)
+            assertTrue("Text match missing for '$sentence'", result.textMatch.isNotEmpty())
+            assertTrue("Feeling match missing for '$sentence'", result.feelingMatch.isNotEmpty())
+            assertTrue("Aesthetic match missing for '$sentence'", result.aestheticMatch.isNotEmpty())
+            val all = result.allDisplayed()
+            assertEquals("Duplicate emoji found across groups for '$sentence': $all", all.size, all.distinct().size)
+        }
+        val missing = com.example.ime.ThreeTypeEmojiEngine.analyze("I am missing you so much", settings = settings)
+        assertEquals("missing_you", missing.contextKey)
+        val notHappy = com.example.ime.ThreeTypeEmojiEngine.analyze("I am not happy", settings = settings)
+        assertEquals("not_happy", notHappy.contextKey)
+    }
+
+    @Test
+    fun personalEmojiEngineEnforcesEvidenceGatingAndIgnoreDecay() {
+        val sparseSettings = com.example.data.KeyboardSettings(
+            personalEmojiLearningEnabled = true,
+            emojiStylePreference = com.example.data.EmojiStylePreference.AUTO,
+            emojiUsageCounts = mapOf("😂" to 2)
+        )
+        val sparseProfile = com.example.ime.PersonalEmojiEngine.buildProfile(sparseSettings)
+        assertEquals(com.example.data.EmojiStylePreference.AESTHETIC, sparseProfile.resolvedStyle)
+
+        val funnySettings = com.example.data.KeyboardSettings(
+            personalEmojiLearningEnabled = true,
+            emojiStylePreference = com.example.data.EmojiStylePreference.AUTO,
+            emojiUsageCounts = mapOf("😂" to 5, "🤣" to 4, "💀" to 2)
+        )
+        val funnyProfile = com.example.ime.PersonalEmojiEngine.buildProfile(funnySettings)
+        assertEquals(com.example.data.EmojiStylePreference.FUNNY, funnyProfile.resolvedStyle)
+
+        // Ignore decay demotes repeatedly ignored candidates without dropping valid semantics
+        val decaySettings = com.example.data.KeyboardSettings(
+            personalEmojiLearningEnabled = true,
+            emojiIgnoredCounts = mapOf("A" to 8, "B" to 0, "C" to 0)
+        )
+        val decayProfile = com.example.ime.PersonalEmojiEngine.buildProfile(decaySettings)
+        val ranked = com.example.ime.PersonalEmojiEngine.rankAndFilter(
+            baseCandidates = listOf("A", "B", "C"),
+            contextKey = "test_ctx",
+            profile = decayProfile,
+            excluded = emptySet(),
+            limit = 3
+        )
+        assertEquals(listOf("A", "B", "C").toSet(), ranked.toSet())
+        // Semantic gap is 100 per step, decay max is 66, so rank preserves semantic primary order
+        assertEquals("A", ranked.first())
+
+        // Disabled learning ignores usage counts and context preferences
+        val disabledProfile = com.example.ime.PersonalEmojiEngine.buildProfile(
+            funnySettings.copy(personalEmojiLearningEnabled = false)
+        )
+        assertTrue(disabledProfile.usageCounts.isEmpty())
+        assertTrue(disabledProfile.contextPrefs.isEmpty())
+    }
+
+    @Test
+    fun expandedEmojiLibraryHasValidUniqueEntriesAndHonestStats() {
+        val stats = com.example.ime.EmojiCatalog.libraryStats()
+        println(
+            "EMOJI_LIBRARY_STATS: base=${stats.uniqueBaseEmojis} " +
+                "variants=${stats.validSequenceAndToneVariants} " +
+                "kaomoji=${stats.kaomojiCount} " +
+                "emoticons=${stats.textEmoticonCount} " +
+                "decorative=${stats.decorativeSymbolCount} " +
+                "combos=${stats.combinationCount} " +
+                "keywords=${stats.totalSearchableKeywordEntries}"
+        )
+        assertTrue("Expected positive base emojis", stats.uniqueBaseEmojis > 200)
+        assertTrue("Expected positive kaomoji", stats.kaomojiCount > 30)
+        assertTrue("Expected positive text emoticons", stats.textEmoticonCount > 20)
+        assertTrue("Expected positive decorative symbols", stats.decorativeSymbolCount > 20)
+        assertTrue("Expected positive combinations", stats.combinationCount >= 20)
+        assertTrue("Expected rich searchable keywords", stats.totalSearchableKeywordEntries > stats.uniqueBaseEmojis)
+
+        com.example.ime.EmojiCollection.entries.forEach { col ->
+            val items = com.example.ime.EmojiCatalog.itemsForCollection(col)
+            assertTrue("Collection $col should not be empty", items.isNotEmpty())
+            assertTrue(
+                "Collection $col has invalid item",
+                items.all { com.example.ime.EmojiCatalog.isValidDisplayableEntry(it) }
+            )
+        }
+    }
+
+    @Test
+    fun hapticProfilesScaleStrictlyLightToStrong() {
+        val light = com.example.data.HapticProfile.LIGHT.presetStrength
+        val medium = com.example.data.HapticProfile.MEDIUM.presetStrength
+        val strong = com.example.data.HapticProfile.STRONG.presetStrength
+        assertTrue(light < medium)
+        assertTrue(medium < strong)
+    }
 }
+

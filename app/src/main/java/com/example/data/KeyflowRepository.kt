@@ -64,6 +64,11 @@ class KeyflowRepository private constructor(context: Context) {
     suspend fun pushEmojiSearch(query: String) = prefs.pushEmojiSearch(query)
     suspend fun clearEmojiSearches() = prefs.clearEmojiSearches()
     suspend fun recordEmojiCombo(combo: String) = prefs.recordEmojiCombo(combo)
+    suspend fun updateHapticProfile(profile: HapticProfile) = prefs.updateHapticProfile(profile)
+    suspend fun updateEmojiStylePreference(style: EmojiStylePreference) = prefs.updateEmojiStylePreference(style)
+    suspend fun updateLastEmojiCategory(categoryId: String) = prefs.updateLastEmojiCategory(categoryId)
+    suspend fun recordEmojiContextSelection(emoji: String, contextKey: String, ignoredEmojis: List<String> = emptyList()) =
+        prefs.recordEmojiContextSelection(emoji, contextKey, ignoredEmojis)
 
     suspend fun addPersonalWord(word: String, languageCode: String = "en_US", shortcut: String = "") {
         val cleaned = word.trim()
