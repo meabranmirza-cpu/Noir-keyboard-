@@ -42,9 +42,10 @@ data class IosKeyboardColors(
  */
 fun resolveKeyboardColors(glass: GlassMaterialSpec): IosKeyboardColors {
     val isClassic = glass.effectiveStyle == GlassStyle.CLASSIC || glass.highContrast
-    val keyAlpha = if (isClassic) 1.0f else glass.surfaceAlpha.coerceIn(0.88f, 1.0f)
-    val specialAlpha = if (isClassic) 1.0f else (glass.surfaceAlpha - 0.04f).coerceIn(0.84f, 0.98f)
-    val bgAlpha = if (isClassic) 1.0f else glass.backgroundAlpha.coerceIn(0.96f, 1.0f)
+    val keyAlpha = if (isClassic) 1.0f else glass.surfaceAlpha.coerceIn(0.50f, 0.96f)
+    val specialAlpha = if (isClassic) 1.0f else (glass.surfaceAlpha - 0.08f).coerceIn(0.42f, 0.92f)
+    val bgAlpha = if (isClassic) 1.0f else glass.backgroundAlpha.coerceIn(0.28f, 0.94f)
+    val popupAlpha = if (isClassic) 1.0f else glass.popupAlpha.coerceIn(0.76f, 0.94f)
     val accent = glass.accentColor
 
     return when (glass.preset) {
@@ -133,14 +134,14 @@ fun resolveKeyboardColors(glass: GlassMaterialSpec): IosKeyboardColors {
 
         KeyboardThemePreset.SOFT_NEUTRAL -> IosKeyboardColors(
             isDark = false,
-            background = Color(0xFFE4DDD4).copy(alpha = bgAlpha),
-            candidateBarBg = Color(0xFFE9E3DA).copy(alpha = bgAlpha.coerceAtLeast(0.98f)),
-            candidateDivider = Color(0xFFC5BCB0),
+            background = Color(0xFFE9E2D9).copy(alpha = bgAlpha),
+            candidateBarBg = Color(0xFFEEE8E0).copy(alpha = (bgAlpha * 0.68f).coerceIn(0.18f, 0.72f)),
+            candidateDivider = Color(0xFFC5BCB0).copy(alpha = 0.65f),
             keyBg = Color(0xFFFCF9F5).copy(alpha = keyAlpha),
-            keyPressedBg = Color(0xFFEDE6DC),
-            keyShadow = Color(0xFF8C8174).copy(alpha = glass.shadowAlpha.coerceIn(0.22f, 0.72f)),
+            keyPressedBg = Color(0xFFEDE6DC).copy(alpha = (keyAlpha + 0.10f).coerceAtMost(0.98f)),
+            keyShadow = Color(0xFF8C8174).copy(alpha = glass.shadowAlpha.coerceIn(0.18f, 0.62f)),
             specialKeyBg = Color(0xFFCFC6B9).copy(alpha = specialAlpha),
-            specialKeyPressedBg = Color(0xFFBEB4A6),
+            specialKeyPressedBg = Color(0xFFBEB4A6).copy(alpha = (specialAlpha + 0.12f).coerceAtMost(0.96f)),
             shiftActiveBg = Color(0xFFFFFFFF),
             shiftActiveGlyph = Color(0xFF2B2620),
             keyText = Color(0xFF2B2620),
@@ -148,14 +149,14 @@ fun resolveKeyboardColors(glass: GlassMaterialSpec): IosKeyboardColors {
             primaryActionBg = accent,
             primaryActionPressedBg = Color(0xFF475448),
             primaryActionText = Color(0xFFFFFFFF),
-            popupBg = Color(0xFFFCF9F5),
+            popupBg = Color(0xFFFCF9F5).copy(alpha = popupAlpha),
             popupText = Color(0xFF2B2620),
             popupHighlightBg = accent,
             popupHighlightText = Color(0xFFFFFFFF),
             accent = accent,
-            secondaryText = Color(0xFF6B6257),
-            panelSurface = Color(0xFFEEE8E0),
-            chipBg = Color(0xFFFCF9F5)
+            secondaryText = Color(0xFF5E554B),
+            panelSurface = Color(0xFFEEE8E0).copy(alpha = (bgAlpha + 0.12f).coerceIn(0.45f, 0.88f)),
+            chipBg = Color(0xFFFCF9F5).copy(alpha = keyAlpha)
         )
 
         else -> if (glass.isDark) {
@@ -178,38 +179,38 @@ fun resolveKeyboardColors(glass: GlassMaterialSpec): IosKeyboardColors {
             IosKeyboardColors(
                 isDark = true,
                 background = if (isClassic) baseBg else baseBg.copy(alpha = bgAlpha),
-                candidateBarBg = if (isClassic) baseBarBg else baseBarBg.copy(alpha = bgAlpha.coerceAtLeast(0.98f)),
-                candidateDivider = if (glass.highContrast) Color(0xFF72727A) else Color(0xFF3E3F48),
+                candidateBarBg = if (isClassic) baseBarBg else baseBarBg.copy(alpha = (bgAlpha * 0.56f).coerceIn(0.16f, 0.60f)),
+                candidateDivider = if (glass.highContrast) Color(0xFF72727A) else Color.White.copy(alpha = 0.22f),
                 keyBg = when {
                     glass.highContrast -> Color(0xFF56565C)
-                    glass.preset == KeyboardThemePreset.CRYSTAL_GLASS -> Color(0xFF6D7486).copy(alpha = keyAlpha)
-                    glass.preset == KeyboardThemePreset.FROSTED_GLASS -> Color(0xFF5E5E66).copy(alpha = keyAlpha)
+                    glass.preset == KeyboardThemePreset.CRYSTAL_GLASS -> Color(0xFF70788D).copy(alpha = keyAlpha)
+                    glass.preset == KeyboardThemePreset.FROSTED_GLASS -> Color(0xFF60626E).copy(alpha = keyAlpha)
                     glass.preset == KeyboardThemePreset.CUSTOM_GRADIENT -> Color(0xFF646B7D).copy(alpha = keyAlpha)
-                    else -> Color(0xFF66666E).copy(alpha = keyAlpha)
+                    else -> Color(0xFF6A6C78).copy(alpha = keyAlpha)
                 },
-                keyPressedBg = Color(0xFF888994).copy(alpha = (keyAlpha + 0.10f).coerceAtMost(1f)),
-                keyShadow = Color(0xFF07070A).copy(alpha = glass.shadowAlpha.coerceIn(0.32f, 0.95f)),
+                keyPressedBg = Color(0xFF9094A4).copy(alpha = (keyAlpha + 0.16f).coerceAtMost(0.98f)),
+                keyShadow = Color(0xFF07070A).copy(alpha = glass.shadowAlpha.coerceIn(0.24f, 0.85f)),
                 specialKeyBg = when {
                     glass.highContrast -> Color(0xFF34343A)
                     glass.preset == KeyboardThemePreset.CRYSTAL_GLASS -> Color(0xFF424858).copy(alpha = specialAlpha)
-                    else -> Color(0xFF3B3C44).copy(alpha = specialAlpha)
+                    else -> Color(0xFF3B3D4A).copy(alpha = specialAlpha)
                 },
-                specialKeyPressedBg = Color(0xFF555662).copy(alpha = (specialAlpha + 0.14f).coerceAtMost(1f)),
+                specialKeyPressedBg = Color(0xFF5A5D6E).copy(alpha = (specialAlpha + 0.18f).coerceAtMost(0.96f)),
                 shiftActiveBg = Color(0xFFFFFFFF),
                 shiftActiveGlyph = Color(0xFF000000),
                 keyText = Color(0xFFFFFFFF),
                 specialKeyText = Color(0xFFFFFFFF),
-                primaryActionBg = accent.copy(alpha = if (isClassic) 1f else 0.94f),
-                primaryActionPressedBg = accent.copy(alpha = 0.78f),
+                primaryActionBg = accent.copy(alpha = if (isClassic) 1f else 0.90f),
+                primaryActionPressedBg = accent.copy(alpha = 0.76f),
                 primaryActionText = Color(0xFFFFFFFF),
-                popupBg = if (isClassic) Color(0xFF505054) else Color(0xFF444650).copy(alpha = 0.97f),
+                popupBg = if (isClassic) Color(0xFF505054) else Color(0xFF3E414E).copy(alpha = popupAlpha),
                 popupText = Color(0xFFFFFFFF),
                 popupHighlightBg = accent,
                 popupHighlightText = Color(0xFFFFFFFF),
                 accent = accent,
-                secondaryText = if (glass.highContrast) Color(0xFFD6D6DC) else Color(0xFFB0B1B9),
-                panelSurface = if (isClassic) Color(0xFF28282C) else Color(0xFF262831).copy(alpha = 0.98f),
-                chipBg = if (isClassic) Color(0xFF3A3A3E) else Color(0xFF3B3D48).copy(alpha = 0.98f)
+                secondaryText = if (glass.highContrast) Color(0xFFD6D6DC) else Color(0xFFC2C4CE),
+                panelSurface = if (isClassic) Color(0xFF28282C) else Color(0xFF262934).copy(alpha = (keyAlpha * 0.72f).coerceIn(0.38f, 0.82f)),
+                chipBg = if (isClassic) Color(0xFF3A3A3E) else Color(0xFF424554).copy(alpha = keyAlpha.coerceIn(0.54f, 0.88f))
             )
         } else {
             val isMinimalPearl = glass.preset == KeyboardThemePreset.LIQUID_GLASS && !isClassic
@@ -234,38 +235,44 @@ fun resolveKeyboardColors(glass: GlassMaterialSpec): IosKeyboardColors {
             IosKeyboardColors(
                 isDark = false,
                 background = if (isClassic) baseBg else baseBg.copy(alpha = bgAlpha),
-                candidateBarBg = if (isClassic) baseBarBg else if (isMinimalPearl) Color(0xFFC9CDD3) else baseBarBg.copy(alpha = bgAlpha.coerceAtLeast(0.98f)),
+                candidateBarBg = if (isClassic) baseBarBg else baseBarBg.copy(alpha = (bgAlpha * 0.42f).coerceIn(0.14f, 0.50f)),
                 candidateDivider = when {
                     glass.highContrast -> Color(0xFF727680)
-                    isMinimalPearl -> Color(0xFF9EA3AC)
-                    else -> Color(0xFFB4B8C4)
+                    isMinimalPearl -> Color(0xFF6B707A).copy(alpha = 0.34f)
+                    else -> Color(0xFF7E8492).copy(alpha = 0.36f)
                 },
-                keyBg = if (isMinimalPearl) Color(0xFFF7F7F6).copy(alpha = keyAlpha.coerceAtLeast(0.95f)) else Color(0xFFFFFFFF).copy(alpha = keyAlpha),
-                keyPressedBg = if (isMinimalPearl) Color(0xFFE6E7EA) else Color(0xFFE6E9F2).copy(alpha = (keyAlpha + 0.08f).coerceAtMost(1f)),
-                keyShadow = if (isMinimalPearl) Color(0xFF9FA4AE).copy(alpha = 0.72f) else Color(0xFF787D89).copy(alpha = glass.shadowAlpha.coerceIn(0.24f, 0.88f)),
+                keyBg = if (isMinimalPearl) Color(0xFFFAFAFC).copy(alpha = keyAlpha) else Color(0xFFFFFFFF).copy(alpha = keyAlpha),
+                keyPressedBg = if (isMinimalPearl) Color(0xFFEAECEF).copy(alpha = (keyAlpha + 0.14f).coerceAtMost(0.98f))
+                else Color(0xFFE8ECF5).copy(alpha = (keyAlpha + 0.14f).coerceAtMost(0.98f)),
+                keyShadow = if (isMinimalPearl) Color(0xFF6D727D).copy(alpha = (glass.shadowAlpha * 0.44f).coerceIn(0.14f, 0.42f))
+                else Color(0xFF787D89).copy(alpha = (glass.shadowAlpha * 0.52f).coerceIn(0.16f, 0.50f)),
                 specialKeyBg = when {
                     glass.highContrast -> Color(0xFF9EA4B0)
-                    isMinimalPearl -> Color(0xFFF7F7F6).copy(alpha = keyAlpha.coerceAtLeast(0.95f))
-                    glass.preset == KeyboardThemePreset.CRYSTAL_GLASS -> Color(0xFFB4BDD0).copy(alpha = specialAlpha)
-                    glass.preset == KeyboardThemePreset.CUSTOM_GRADIENT -> Color(0xFFB2BAD0).copy(alpha = specialAlpha)
-                    else -> Color(0xFFADB3C0).copy(alpha = specialAlpha)
+                    isMinimalPearl -> Color(0xFFFAFAFC).copy(alpha = keyAlpha)
+                    glass.preset == KeyboardThemePreset.CRYSTAL_GLASS -> Color(0xFFCAD4E6).copy(alpha = specialAlpha)
+                    glass.preset == KeyboardThemePreset.CUSTOM_GRADIENT -> Color(0xFFCAD2E6).copy(alpha = specialAlpha)
+                    else -> Color(0xFFD6DBE6).copy(alpha = specialAlpha)
                 },
-                specialKeyPressedBg = if (isMinimalPearl) Color(0xFFE4E6EA) else Color(0xFF959CAB).copy(alpha = (specialAlpha + 0.14f).coerceAtMost(1f)),
+                specialKeyPressedBg = if (isMinimalPearl) Color(0xFFE4E6EC).copy(alpha = (specialAlpha + 0.16f).coerceAtMost(0.96f))
+                else Color(0xFFB5BCCC).copy(alpha = (specialAlpha + 0.18f).coerceAtMost(0.96f)),
                 shiftActiveBg = Color(0xFFFFFFFF),
                 shiftActiveGlyph = Color(0xFF000000),
                 keyText = Color(0xFF0B0C0E),
                 specialKeyText = Color(0xFF0B0C0E),
-                primaryActionBg = if (isMinimalPearl) Color(0xFFF7F7F6) else accent.copy(alpha = if (isClassic) 1f else 0.94f),
-                primaryActionPressedBg = if (isMinimalPearl) Color(0xFFE4E6EA) else accent.copy(alpha = 0.80f),
+                primaryActionBg = if (isMinimalPearl) Color(0xFFFAFAFC).copy(alpha = keyAlpha.coerceAtLeast(0.76f))
+                else accent.copy(alpha = if (isClassic) 1f else 0.90f),
+                primaryActionPressedBg = if (isMinimalPearl) Color(0xFFE4E6EC) else accent.copy(alpha = 0.78f),
                 primaryActionText = if (isMinimalPearl) Color(0xFF0B0C0E) else Color(0xFFFFFFFF),
-                popupBg = if (isMinimalPearl) Color(0xFFFAF9F7) else Color(0xFFFFFFFF).copy(alpha = if (isClassic) 1f else 0.97f),
+                popupBg = if (isMinimalPearl) Color(0xFFFCFCFE).copy(alpha = popupAlpha)
+                else Color(0xFFFFFFFF).copy(alpha = popupAlpha),
                 popupText = Color(0xFF0B0C0E),
                 popupHighlightBg = accent,
                 popupHighlightText = Color(0xFFFFFFFF),
                 accent = accent,
-                secondaryText = if (glass.highContrast) Color(0xFF1F2329) else Color(0xFF3E424A),
-                panelSurface = if (isClassic) Color(0xFFE3E5EA) else if (isMinimalPearl) Color(0xFFDDDFE5) else Color(0xFFEAEEF6).copy(alpha = 0.98f),
-                chipBg = if (isMinimalPearl) Color(0xFFF7F7F6) else Color(0xFFFFFFFF).copy(alpha = if (isClassic) 1f else 0.98f)
+                secondaryText = if (glass.highContrast) Color(0xFF1F2329) else Color(0xFF2D3138),
+                panelSurface = if (isClassic) Color(0xFFE3E5EA) else Color(0xFFF3F5FA).copy(alpha = (keyAlpha * 0.68f).coerceIn(0.36f, 0.80f)),
+                chipBg = if (isMinimalPearl) Color(0xFFFAFAFC).copy(alpha = keyAlpha.coerceIn(0.58f, 0.88f))
+                else Color(0xFFFFFFFF).copy(alpha = if (isClassic) 1f else keyAlpha.coerceIn(0.56f, 0.88f))
             )
         }
     }

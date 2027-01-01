@@ -61,7 +61,7 @@ fun QuickSettingsPanel(
         modifier = Modifier
             .fillMaxWidth()
             .height(panelHeight)
-            .background(colors.background)
+            .background(androidx.compose.ui.graphics.Color.Transparent)
             .padding(horizontal = 10.dp, vertical = 6.dp)
             .testTag("quick_settings_panel"),
         verticalArrangement = Arrangement.spacedBy(6.dp)

@@ -189,6 +189,9 @@ fun FastKeyPopupOverlay(
     cornerRadiusDp: Dp,
     popupWidthDp: Dp = 46.dp,
     popupHeightDp: Dp = 46.dp,
+    glassAlpha: Float = 0.88f,
+    contourGlowAlpha: Float = 0.50f,
+    accentColor: Color = Color(0xFF007AFF),
     modifier: Modifier = Modifier
 ) {
     if (!state.isVisible || state.label.isEmpty()) return
@@ -197,32 +200,33 @@ fun FastKeyPopupOverlay(
     val effectiveWidthDp = if (state.widthPx > 0f) with(density) { state.widthPx.toDp() } else popupWidthDp
     val effectiveHeightDp = if (state.heightPx > 0f) with(density) { state.heightPx.toDp() } else popupHeightDp
     val cornerPx = with(density) { cornerRadiusDp.coerceIn(8.dp, 13.dp).toPx() }
-    val shadowOffsetPx = with(density) { 2.5.dp.toPx() }
-    val strokePx = with(density) { 0.85.dp.toPx() }
+    val shadowOffsetPx = with(density) { 3.0.dp.toPx() }
+    val strokePx = with(density) { if (contourGlowAlpha > 0.15f) 1.05.dp.toPx() else 0.85.dp.toPx() }
+    val bodyAlpha = glassAlpha.coerceIn(0.76f, 1.0f)
 
-    val palette = remember(isDark) {
+    val palette = remember(isDark, bodyAlpha, contourGlowAlpha, accentColor) {
         if (isDark) {
             PopupPalette(
-                bodyTop = Color(0xFF4F525C),
-                bodyMid = Color(0xFF42454E),
-                bodyBot = Color(0xFF363942),
-                rimTop = Color.White.copy(alpha = 0.42f),
-                rimMid = Color(0xFFD5DCF0).copy(alpha = 0.14f),
-                rimBot = Color.Black.copy(alpha = 0.44f),
-                sheenTop = Color.White.copy(alpha = 0.16f),
+                bodyTop = Color(0xFF565A69).copy(alpha = (bodyAlpha + 0.02f).coerceAtMost(1f)),
+                bodyMid = Color(0xFF424654).copy(alpha = bodyAlpha),
+                bodyBot = Color(0xFF333642).copy(alpha = (bodyAlpha - 0.04f).coerceAtLeast(0.72f)),
+                rimTop = Color.White.copy(alpha = (0.48f + contourGlowAlpha * 0.24f).coerceAtMost(0.82f)),
+                rimMid = accentColor.copy(alpha = (0.12f + contourGlowAlpha * 0.30f).coerceAtMost(0.46f)),
+                rimBot = Color.Black.copy(alpha = 0.42f),
+                sheenTop = Color.White.copy(alpha = 0.22f),
                 text = Color(0xFFFFFFFF),
-                ambientShadow = Color.Black.copy(alpha = 0.30f),
+                ambientShadow = Color.Black.copy(alpha = 0.32f),
                 contactShadow = Color.Black.copy(alpha = 0.22f)
             )
         } else {
             PopupPalette(
-                bodyTop = Color(0xFFFEFCFA),
-                bodyMid = Color(0xFFF8F6F3),
-                bodyBot = Color(0xFFEFEDEA),
+                bodyTop = Color(0xFFFFFFFF).copy(alpha = (bodyAlpha + 0.04f).coerceAtMost(1f)),
+                bodyMid = Color(0xFFF7F8FC).copy(alpha = bodyAlpha),
+                bodyBot = Color(0xFFECEFF6).copy(alpha = (bodyAlpha - 0.04f).coerceAtLeast(0.74f)),
                 rimTop = Color.White.copy(alpha = 0.98f),
-                rimMid = Color(0xFFDDE0E6).copy(alpha = 0.62f),
-                rimBot = Color(0xFF9EA4B0).copy(alpha = 0.42f),
-                sheenTop = Color.White.copy(alpha = 0.68f),
+                rimMid = accentColor.copy(alpha = (0.06f + contourGlowAlpha * 0.22f).coerceAtMost(0.32f)),
+                rimBot = Color(0xFF9EA4B0).copy(alpha = 0.38f),
+                sheenTop = Color.White.copy(alpha = 0.74f),
                 text = Color(0xFF0A0B0D),
                 ambientShadow = Color(0xFF1F232E).copy(alpha = 0.16f),
                 contactShadow = Color(0xFF1F232E).copy(alpha = 0.12f)

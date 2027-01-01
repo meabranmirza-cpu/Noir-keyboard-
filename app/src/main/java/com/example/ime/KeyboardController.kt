@@ -62,7 +62,9 @@ data class KeyboardUiState(
     val isCursorDragActive: Boolean = false,
     val isSelectingText: Boolean = false,
     val showLanguageMenu: Boolean = false,
-    val performanceTier: PerformanceTier = PerformanceTier.NORMAL
+    val performanceTier: PerformanceTier = PerformanceTier.NORMAL,
+    val hostPackageName: String? = null,
+    val liveBlurSupported: Boolean = false
 )
 
 class KeyboardController(
@@ -179,7 +181,8 @@ class KeyboardController(
                 currentWord = "",
                 inlineHint = null,
                 isSelectingText = false,
-                showLanguageMenu = false
+                showLanguageMenu = false,
+                hostPackageName = editorInfo?.packageName?.takeIf { it.isNotBlank() }
             )
         }
         updateAutoCapitalization()
@@ -564,6 +567,10 @@ class KeyboardController(
 
     fun setPerformanceTier(tier: PerformanceTier) {
         _uiState.update { if (it.performanceTier == tier) it else it.copy(performanceTier = tier) }
+    }
+
+    fun setLiveBlurSupported(supported: Boolean) {
+        _uiState.update { if (it.liveBlurSupported == supported) it else it.copy(liveBlurSupported = supported) }
     }
 
     fun pauseBackgroundWork() {

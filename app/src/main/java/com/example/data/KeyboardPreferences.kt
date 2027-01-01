@@ -33,10 +33,17 @@ class KeyboardPreferences(private val context: Context) {
         val GLASS_TRANSPARENCY = floatPreferencesKey("glass_transparency")
         val KEY_SURFACE_OPACITY = floatPreferencesKey("key_surface_opacity")
         val BACKGROUND_OPACITY = floatPreferencesKey("background_opacity")
+        val BG_VISIBILITY_LEVEL = floatPreferencesKey("bg_visibility_level")
+        val GLASS_TINT_STRENGTH = floatPreferencesKey("glass_tint_strength")
         val GLASS_BLUR = floatPreferencesKey("glass_blur_intensity")
         val GLASS_REFLECTION = floatPreferencesKey("glass_reflection_intensity")
         val GLASS_SHADOW = floatPreferencesKey("glass_shadow_depth")
         val GLASS_HIGHLIGHT = floatPreferencesKey("glass_highlight_intensity")
+        val CONTOUR_GLOW_ENABLED = booleanPreferencesKey("contour_glow_enabled")
+        val CONTOUR_GLOW_INTENSITY = floatPreferencesKey("contour_glow_intensity")
+        val LIVING_FLOW_ENABLED = booleanPreferencesKey("living_flow_enabled")
+        val DYNAMIC_LIGHT_TRAIL = booleanPreferencesKey("dynamic_light_trail")
+        val PER_APP_GLASS_PROFILES = stringPreferencesKey("per_app_glass_profiles")
         val CORNER_RADIUS_DP = floatPreferencesKey("corner_radius_dp")
         val ANIM_INTENSITY = floatPreferencesKey("animation_intensity")
         val ANIMATION_MODE = stringPreferencesKey("animation_mode")
@@ -193,15 +200,22 @@ class KeyboardPreferences(private val context: Context) {
                 savedCustomThemes = savedCustomThemes,
                 customGradientIndex = (prefs[Keys.CUSTOM_GRADIENT_INDEX] ?: 0).coerceIn(0, GradientPalette.entries.lastIndex),
                 glassStyle = glassStyle,
-                glassIntensity = (prefs[Keys.GLASS_INTENSITY] ?: 0.72f).coerceIn(0f, 1f),
-                glassTransparency = (prefs[Keys.GLASS_TRANSPARENCY] ?: 0.62f).coerceIn(0f, 1f),
-                keySurfaceOpacity = (prefs[Keys.KEY_SURFACE_OPACITY] ?: 0.90f).coerceIn(0.60f, 1.0f),
-                backgroundOpacity = (prefs[Keys.BACKGROUND_OPACITY] ?: 0.92f).coerceIn(0.55f, 1.0f),
-                glassBlurIntensity = (prefs[Keys.GLASS_BLUR] ?: 0.60f).coerceIn(0f, 1f),
-                glassReflectionIntensity = (prefs[Keys.GLASS_REFLECTION] ?: 0.65f).coerceIn(0f, 1f),
-                glassShadowDepth = (prefs[Keys.GLASS_SHADOW] ?: 0.58f).coerceIn(0f, 1f),
-                glassHighlightIntensity = (prefs[Keys.GLASS_HIGHLIGHT] ?: 0.72f).coerceIn(0f, 1f),
-                cornerRadiusDp = (prefs[Keys.CORNER_RADIUS_DP] ?: 7.0f).coerceIn(4f, 14f),
+                glassIntensity = (prefs[Keys.GLASS_INTENSITY] ?: 0.76f).coerceIn(0f, 1f),
+                glassTransparency = (prefs[Keys.GLASS_TRANSPARENCY] ?: 0.64f).coerceIn(0f, 1f),
+                keySurfaceOpacity = (prefs[Keys.KEY_SURFACE_OPACITY] ?: 0.78f).coerceIn(0.40f, 1.0f),
+                backgroundOpacity = (prefs[Keys.BACKGROUND_OPACITY] ?: 0.54f).coerceIn(0.25f, 1.0f),
+                backgroundVisibilityLevel = (prefs[Keys.BG_VISIBILITY_LEVEL] ?: 0.64f).coerceIn(0f, 1f),
+                glassTintStrength = (prefs[Keys.GLASS_TINT_STRENGTH] ?: 0.36f).coerceIn(0f, 1f),
+                glassBlurIntensity = (prefs[Keys.GLASS_BLUR] ?: 0.58f).coerceIn(0f, 1f),
+                glassReflectionIntensity = (prefs[Keys.GLASS_REFLECTION] ?: 0.72f).coerceIn(0f, 1f),
+                glassShadowDepth = (prefs[Keys.GLASS_SHADOW] ?: 0.56f).coerceIn(0f, 1f),
+                glassHighlightIntensity = (prefs[Keys.GLASS_HIGHLIGHT] ?: 0.76f).coerceIn(0f, 1f),
+                contourGlowEnabled = prefs[Keys.CONTOUR_GLOW_ENABLED] ?: true,
+                contourGlowIntensity = (prefs[Keys.CONTOUR_GLOW_INTENSITY] ?: 0.54f).coerceIn(0f, 1f),
+                livingFlowEnabled = prefs[Keys.LIVING_FLOW_ENABLED] ?: true,
+                dynamicLightTrailEnabled = prefs[Keys.DYNAMIC_LIGHT_TRAIL] ?: false,
+                perAppGlassProfiles = decodeFloatMap(prefs[Keys.PER_APP_GLASS_PROFILES].orEmpty()),
+                cornerRadiusDp = (prefs[Keys.CORNER_RADIUS_DP] ?: 7.5f).coerceIn(4f, 14f),
                 animationIntensity = (prefs[Keys.ANIM_INTENSITY] ?: 0.95f).coerceIn(0f, 1f),
                 animationMode = animMode,
                 reduceTransparency = prefs[Keys.REDUCE_TRANSPARENCY] ?: false,
@@ -289,13 +303,18 @@ class KeyboardPreferences(private val context: Context) {
             prefs[Keys.GLASS_STYLE] = preset.recommendedGlass.name
             when (preset) {
                 KeyboardThemePreset.LIQUID_GLASS -> {
-                    prefs[Keys.GLASS_INTENSITY] = 0.76f
+                    prefs[Keys.GLASS_INTENSITY] = 0.78f
                     prefs[Keys.GLASS_TRANSPARENCY] = 0.64f
-                    prefs[Keys.KEY_SURFACE_OPACITY] = 0.88f
-                    prefs[Keys.BACKGROUND_OPACITY] = 0.90f
-                    prefs[Keys.GLASS_REFLECTION] = 0.70f
-                    prefs[Keys.GLASS_HIGHLIGHT] = 0.76f
-                    prefs[Keys.GLASS_SHADOW] = 0.58f
+                    prefs[Keys.KEY_SURFACE_OPACITY] = 0.78f
+                    prefs[Keys.BACKGROUND_OPACITY] = 0.52f
+                    prefs[Keys.BG_VISIBILITY_LEVEL] = 0.64f
+                    prefs[Keys.GLASS_TINT_STRENGTH] = 0.36f
+                    prefs[Keys.GLASS_BLUR] = 0.58f
+                    prefs[Keys.GLASS_REFLECTION] = 0.74f
+                    prefs[Keys.GLASS_HIGHLIGHT] = 0.78f
+                    prefs[Keys.GLASS_SHADOW] = 0.56f
+                    prefs[Keys.CONTOUR_GLOW_ENABLED] = true
+                    prefs[Keys.CONTOUR_GLOW_INTENSITY] = 0.54f
                     prefs[Keys.CORNER_RADIUS_DP] = 7.5f
                 }
                 KeyboardThemePreset.CLASSIC_LIGHT -> {
@@ -317,32 +336,46 @@ class KeyboardPreferences(private val context: Context) {
                 KeyboardThemePreset.CRYSTAL_GLASS -> {
                     prefs[Keys.GLASS_INTENSITY] = 0.95f
                     prefs[Keys.GLASS_TRANSPARENCY] = 0.80f
-                    prefs[Keys.KEY_SURFACE_OPACITY] = 0.78f
-                    prefs[Keys.BACKGROUND_OPACITY] = 0.82f
-                    prefs[Keys.GLASS_REFLECTION] = 0.92f
-                    prefs[Keys.GLASS_HIGHLIGHT] = 0.90f
+                    prefs[Keys.KEY_SURFACE_OPACITY] = 0.68f
+                    prefs[Keys.BACKGROUND_OPACITY] = 0.42f
+                    prefs[Keys.BG_VISIBILITY_LEVEL] = 0.78f
+                    prefs[Keys.GLASS_TINT_STRENGTH] = 0.28f
+                    prefs[Keys.GLASS_BLUR] = 0.46f
+                    prefs[Keys.GLASS_REFLECTION] = 0.94f
+                    prefs[Keys.GLASS_HIGHLIGHT] = 0.92f
                     prefs[Keys.GLASS_SHADOW] = 0.48f
+                    prefs[Keys.CONTOUR_GLOW_ENABLED] = true
+                    prefs[Keys.CONTOUR_GLOW_INTENSITY] = 0.68f
                     prefs[Keys.CORNER_RADIUS_DP] = 9.0f
                 }
                 KeyboardThemePreset.FROSTED_GLASS -> {
-                    prefs[Keys.GLASS_INTENSITY] = 0.58f
-                    prefs[Keys.GLASS_TRANSPARENCY] = 0.48f
-                    prefs[Keys.KEY_SURFACE_OPACITY] = 0.91f
-                    prefs[Keys.BACKGROUND_OPACITY] = 0.93f
-                    prefs[Keys.GLASS_BLUR] = 0.92f
-                    prefs[Keys.GLASS_REFLECTION] = 0.45f
-                    prefs[Keys.GLASS_HIGHLIGHT] = 0.52f
+                    prefs[Keys.GLASS_INTENSITY] = 0.62f
+                    prefs[Keys.GLASS_TRANSPARENCY] = 0.50f
+                    prefs[Keys.KEY_SURFACE_OPACITY] = 0.82f
+                    prefs[Keys.BACKGROUND_OPACITY] = 0.64f
+                    prefs[Keys.BG_VISIBILITY_LEVEL] = 0.48f
+                    prefs[Keys.GLASS_TINT_STRENGTH] = 0.48f
+                    prefs[Keys.GLASS_BLUR] = 0.86f
+                    prefs[Keys.GLASS_REFLECTION] = 0.48f
+                    prefs[Keys.GLASS_HIGHLIGHT] = 0.56f
                     prefs[Keys.GLASS_SHADOW] = 0.46f
+                    prefs[Keys.CONTOUR_GLOW_ENABLED] = true
+                    prefs[Keys.CONTOUR_GLOW_INTENSITY] = 0.44f
                     prefs[Keys.CORNER_RADIUS_DP] = 8.0f
                 }
                 KeyboardThemePreset.SOFT_TRANSLUCENT -> {
-                    prefs[Keys.GLASS_INTENSITY] = 0.48f
-                    prefs[Keys.GLASS_TRANSPARENCY] = 0.58f
-                    prefs[Keys.KEY_SURFACE_OPACITY] = 0.84f
-                    prefs[Keys.BACKGROUND_OPACITY] = 0.86f
-                    prefs[Keys.GLASS_REFLECTION] = 0.40f
-                    prefs[Keys.GLASS_HIGHLIGHT] = 0.50f
+                    prefs[Keys.GLASS_INTENSITY] = 0.54f
+                    prefs[Keys.GLASS_TRANSPARENCY] = 0.66f
+                    prefs[Keys.KEY_SURFACE_OPACITY] = 0.72f
+                    prefs[Keys.BACKGROUND_OPACITY] = 0.48f
+                    prefs[Keys.BG_VISIBILITY_LEVEL] = 0.70f
+                    prefs[Keys.GLASS_TINT_STRENGTH] = 0.34f
+                    prefs[Keys.GLASS_BLUR] = 0.52f
+                    prefs[Keys.GLASS_REFLECTION] = 0.44f
+                    prefs[Keys.GLASS_HIGHLIGHT] = 0.54f
                     prefs[Keys.GLASS_SHADOW] = 0.40f
+                    prefs[Keys.CONTOUR_GLOW_ENABLED] = true
+                    prefs[Keys.CONTOUR_GLOW_INTENSITY] = 0.46f
                     prefs[Keys.CORNER_RADIUS_DP] = 10.0f
                 }
                 KeyboardThemePreset.MINIMAL_MONOCHROME -> {
@@ -363,21 +396,29 @@ class KeyboardPreferences(private val context: Context) {
                 }
                 KeyboardThemePreset.SOFT_NEUTRAL -> {
                     prefs[Keys.APPEARANCE] = AppearanceMode.LIGHT.name
-                    prefs[Keys.GLASS_INTENSITY] = 0.42f
-                    prefs[Keys.GLASS_TRANSPARENCY] = 0.35f
-                    prefs[Keys.KEY_SURFACE_OPACITY] = 0.96f
-                    prefs[Keys.BACKGROUND_OPACITY] = 0.96f
+                    prefs[Keys.GLASS_INTENSITY] = 0.44f
+                    prefs[Keys.GLASS_TRANSPARENCY] = 0.42f
+                    prefs[Keys.KEY_SURFACE_OPACITY] = 0.84f
+                    prefs[Keys.BACKGROUND_OPACITY] = 0.68f
+                    prefs[Keys.BG_VISIBILITY_LEVEL] = 0.45f
+                    prefs[Keys.GLASS_TINT_STRENGTH] = 0.52f
                     prefs[Keys.GLASS_SHADOW] = 0.42f
+                    prefs[Keys.CONTOUR_GLOW_ENABLED] = true
+                    prefs[Keys.CONTOUR_GLOW_INTENSITY] = 0.36f
                     prefs[Keys.CORNER_RADIUS_DP] = 8.5f
                 }
                 KeyboardThemePreset.CUSTOM_GRADIENT -> {
-                    prefs[Keys.GLASS_INTENSITY] = 0.82f
-                    prefs[Keys.GLASS_TRANSPARENCY] = 0.72f
-                    prefs[Keys.KEY_SURFACE_OPACITY] = 0.82f
-                    prefs[Keys.BACKGROUND_OPACITY] = 0.92f
-                    prefs[Keys.GLASS_REFLECTION] = 0.78f
-                    prefs[Keys.GLASS_HIGHLIGHT] = 0.78f
+                    prefs[Keys.GLASS_INTENSITY] = 0.84f
+                    prefs[Keys.GLASS_TRANSPARENCY] = 0.68f
+                    prefs[Keys.KEY_SURFACE_OPACITY] = 0.74f
+                    prefs[Keys.BACKGROUND_OPACITY] = 0.56f
+                    prefs[Keys.BG_VISIBILITY_LEVEL] = 0.58f
+                    prefs[Keys.GLASS_TINT_STRENGTH] = 0.56f
+                    prefs[Keys.GLASS_REFLECTION] = 0.80f
+                    prefs[Keys.GLASS_HIGHLIGHT] = 0.80f
                     prefs[Keys.GLASS_SHADOW] = 0.56f
+                    prefs[Keys.CONTOUR_GLOW_ENABLED] = true
+                    prefs[Keys.CONTOUR_GLOW_INTENSITY] = 0.62f
                     prefs[Keys.CORNER_RADIUS_DP] = 8.5f
                 }
             }
@@ -406,8 +447,8 @@ class KeyboardPreferences(private val context: Context) {
             prefs[Keys.GLASS_STYLE] = theme.glassStyle.name
             prefs[Keys.GLASS_INTENSITY] = theme.glassIntensity.coerceIn(0f, 1f)
             prefs[Keys.GLASS_TRANSPARENCY] = theme.glassTransparency.coerceIn(0f, 1f)
-            prefs[Keys.KEY_SURFACE_OPACITY] = theme.keySurfaceOpacity.coerceIn(0.60f, 1.0f)
-            prefs[Keys.BACKGROUND_OPACITY] = theme.backgroundOpacity.coerceIn(0.55f, 1.0f)
+            prefs[Keys.KEY_SURFACE_OPACITY] = theme.keySurfaceOpacity.coerceIn(0.40f, 1.0f)
+            prefs[Keys.BACKGROUND_OPACITY] = theme.backgroundOpacity.coerceIn(0.25f, 1.0f)
             prefs[Keys.GLASS_BLUR] = theme.glassBlurIntensity.coerceIn(0f, 1f)
             prefs[Keys.GLASS_REFLECTION] = theme.glassReflectionIntensity.coerceIn(0f, 1f)
             prefs[Keys.GLASS_SHADOW] = theme.glassShadowDepth.coerceIn(0f, 1f)
@@ -423,12 +464,15 @@ class KeyboardPreferences(private val context: Context) {
             when (keyName) {
                 "glass_intensity" -> prefs[Keys.GLASS_INTENSITY] = v
                 "glass_transparency" -> prefs[Keys.GLASS_TRANSPARENCY] = v
-                "key_opacity" -> prefs[Keys.KEY_SURFACE_OPACITY] = value.coerceIn(0.60f, 1.0f)
-                "bg_opacity" -> prefs[Keys.BACKGROUND_OPACITY] = value.coerceIn(0.55f, 1.0f)
+                "key_opacity" -> prefs[Keys.KEY_SURFACE_OPACITY] = value.coerceIn(0.40f, 1.0f)
+                "bg_opacity" -> prefs[Keys.BACKGROUND_OPACITY] = value.coerceIn(0.25f, 1.0f)
+                "bg_visibility" -> prefs[Keys.BG_VISIBILITY_LEVEL] = v
+                "glass_tint" -> prefs[Keys.GLASS_TINT_STRENGTH] = v
                 "glass_blur" -> prefs[Keys.GLASS_BLUR] = v
                 "glass_reflection" -> prefs[Keys.GLASS_REFLECTION] = v
                 "glass_shadow" -> prefs[Keys.GLASS_SHADOW] = v
                 "glass_highlight" -> prefs[Keys.GLASS_HIGHLIGHT] = v
+                "contour_glow_intensity" -> prefs[Keys.CONTOUR_GLOW_INTENSITY] = v
                 "corner_radius" -> prefs[Keys.CORNER_RADIUS_DP] = value.coerceIn(4f, 14f)
                 "anim_intensity" -> prefs[Keys.ANIM_INTENSITY] = v
                 "sound_volume" -> prefs[Keys.SOUND_VOLUME] = value.coerceIn(0.1f, 1.0f)
@@ -439,6 +483,23 @@ class KeyboardPreferences(private val context: Context) {
                 "emoji_size_scale" -> prefs[Keys.EMOJI_SIZE_SCALE] = value.coerceIn(0.85f, 1.25f)
                 "emoji_spacing_dp" -> prefs[Keys.EMOJI_SPACING_DP] = value.coerceIn(2.0f, 10.0f)
             }
+        }
+    }
+
+    suspend fun updatePerAppGlassOverride(packageName: String, opacity: Float?) {
+        val pkg = packageName.trim().lowercase()
+        if (pkg.isEmpty()) return
+        context.keyboardDataStore.edit { prefs ->
+            val current = decodeFloatMap(prefs[Keys.PER_APP_GLASS_PROFILES].orEmpty()).toMutableMap()
+            if (opacity == null) {
+                current.remove(pkg)
+            } else {
+                current[pkg] = opacity.coerceIn(0.25f, 1.0f)
+            }
+            val trimmed = if (current.size > 32) {
+                current.entries.toList().takeLast(32).associate { it.key to it.value }
+            } else current
+            prefs[Keys.PER_APP_GLASS_PROFILES] = encodeFloatMap(trimmed)
         }
     }
 
@@ -500,6 +561,9 @@ class KeyboardPreferences(private val context: Context) {
                 "haptic_toolbar" -> prefs[Keys.HAPTIC_TOOLBAR] = value
                 "three_type_emoji_bar" -> prefs[Keys.THREE_TYPE_EMOJI_BAR] = value
                 "personal_emoji_learning" -> prefs[Keys.PERSONAL_EMOJI_LEARNING] = value
+                "contour_glow" -> prefs[Keys.CONTOUR_GLOW_ENABLED] = value
+                "living_flow" -> prefs[Keys.LIVING_FLOW_ENABLED] = value
+                "dynamic_light_trail" -> prefs[Keys.DYNAMIC_LIGHT_TRAIL] = value
             }
         }
     }
@@ -752,8 +816,8 @@ class KeyboardPreferences(private val context: Context) {
                         glassStyle = GlassStyle.valueOf(p[4]),
                         glassIntensity = p[5].toFloat().coerceIn(0f, 1f),
                         glassTransparency = p[6].toFloat().coerceIn(0f, 1f),
-                        keySurfaceOpacity = p[7].toFloat().coerceIn(0.60f, 1.0f),
-                        backgroundOpacity = p[8].toFloat().coerceIn(0.55f, 1.0f),
+                        keySurfaceOpacity = p[7].toFloat().coerceIn(0.40f, 1.0f),
+                        backgroundOpacity = p[8].toFloat().coerceIn(0.25f, 1.0f),
                         glassBlurIntensity = p[9].toFloat().coerceIn(0f, 1f),
                         glassReflectionIntensity = p[10].toFloat().coerceIn(0f, 1f),
                         glassShadowDepth = p[11].toFloat().coerceIn(0f, 1f),
@@ -790,6 +854,21 @@ class KeyboardPreferences(private val context: Context) {
                 val parts = entry.split(FIELD_SEP)
                 if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
                     out[parts[0]] = parts[1]
+                }
+            }
+            return out
+        }
+
+        private fun encodeFloatMap(map: Map<String, Float>): String =
+            map.entries.joinToString(REC_SEP) { "${it.key}$FIELD_SEP${it.value}" }
+
+        private fun decodeFloatMap(raw: String): Map<String, Float> {
+            if (raw.isBlank()) return emptyMap()
+            val out = LinkedHashMap<String, Float>()
+            raw.split(REC_SEP).forEach { entry ->
+                val parts = entry.split(FIELD_SEP)
+                if (parts.size == 2 && parts[0].isNotBlank()) {
+                    parts[1].toFloatOrNull()?.let { out[parts[0]] = it.coerceIn(0.25f, 1.0f) }
                 }
             }
             return out

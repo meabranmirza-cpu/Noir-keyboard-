@@ -738,36 +738,85 @@ class KeyflowEngineUnitTest {
     }
 
     @Test
-    fun allThemePresetsEnforceOpaqueAntiGhostingFloorsEvenAtMaxTransparency() {
+    fun glassPresetsAreTrulyTranslucentWhileClassicAndAccessibilityStaySolid() {
+        val opaquePresets = setOf(
+            com.example.data.KeyboardThemePreset.CLASSIC_LIGHT,
+            com.example.data.KeyboardThemePreset.CLASSIC_DARK,
+            com.example.data.KeyboardThemePreset.MINIMAL_MONOCHROME,
+            com.example.data.KeyboardThemePreset.DEEP_AMOLED
+        )
         com.example.data.KeyboardThemePreset.entries.forEach { preset ->
             val settings = com.example.data.KeyboardSettings(
                 activeThemePreset = preset,
-                glassStyle = preset.recommendedGlass,
-                glassTransparency = 1.0f,
-                backgroundOpacity = 0.2f,
-                keySurfaceOpacity = 0.2f
+                glassStyle = preset.recommendedGlass
             )
             listOf(false, true).forEach { isDark ->
-                val glass = com.example.ime.ui.resolveGlassMaterial(settings, isDark)
+                val glass = com.example.ime.ui.resolveGlassMaterial(settings, isDark, liveBlurActive = true)
                 val colors = com.example.ime.ui.resolveKeyboardColors(glass)
-                assertTrue(
-                    "Preset $preset (dark=$isDark) backgroundAlpha=${glass.backgroundAlpha} must prevent ghosting",
-                    glass.backgroundAlpha >= 0.96f
-                )
-                assertTrue(
-                    "Preset $preset (dark=$isDark) candidateBarBg.alpha=${colors.candidateBarBg.alpha} must prevent ghosting",
-                    colors.candidateBarBg.alpha >= 0.98f
-                )
-                assertTrue(
-                    "Preset $preset (dark=$isDark) panelSurface.alpha=${colors.panelSurface.alpha} must prevent ghosting",
-                    colors.panelSurface.alpha >= 0.98f
-                )
-                assertTrue(
-                    "Preset $preset (dark=$isDark) surfaceAlpha=${glass.surfaceAlpha} must stay crisp",
-                    glass.surfaceAlpha >= 0.86f
-                )
+                if (preset in opaquePresets) {
+                    assertEquals("Opaque preset $preset backgroundAlpha", 1.0f, glass.backgroundAlpha, 0.001f)
+                    assertEquals("Opaque preset $preset surfaceAlpha", 1.0f, glass.surfaceAlpha, 0.001f)
+                    assertEquals("Opaque preset $preset keyBg.alpha", 1.0f, colors.keyBg.alpha, 0.001f)
+                } else {
+                    assertTrue(
+                        "Glass preset $preset (dark=$isDark) backgroundAlpha=${glass.backgroundAlpha} must show background through",
+                        glass.backgroundAlpha < 0.85f
+                    )
+                    assertTrue(
+                        "Glass preset $preset (dark=$isDark) surfaceAlpha=${glass.surfaceAlpha} must remain readable",
+                        glass.surfaceAlpha >= 0.54f
+                    )
+                    assertTrue(
+                        "Glass preset $preset (dark=$isDark) popupAlpha=${glass.popupAlpha} must be crispest layer",
+                        glass.popupAlpha >= glass.surfaceAlpha
+                    )
+                    assertTrue(
+                        "Glass preset $preset (dark=$isDark) background color alpha must match glass tray",
+                        colors.background.alpha < 0.86f
+                    )
+                }
             }
         }
+
+        // Accessibility overrides must always force solid 1.0f surfaces
+        val reduceTrans = com.example.ime.ui.resolveGlassMaterial(
+            com.example.data.KeyboardSettings(reduceTransparency = true),
+            isDark = false,
+            liveBlurActive = true
+        )
+        assertEquals(1.0f, reduceTrans.backgroundAlpha, 0.001f)
+        assertEquals(1.0f, reduceTrans.surfaceAlpha, 0.001f)
+        assertEquals(0.0f, reduceTrans.contourGlowAlpha, 0.001f)
+
+        val highContrast = com.example.ime.ui.resolveGlassMaterial(
+            com.example.data.KeyboardSettings(highContrast = true),
+            isDark = true,
+            liveBlurActive = true
+        )
+        assertEquals(1.0f, highContrast.backgroundAlpha, 0.001f)
+        assertEquals(1.0f, highContrast.surfaceAlpha, 0.001f)
+
+        // Per-app glass override adapts tray opacity for target app only
+        val perAppSettings = com.example.data.KeyboardSettings(
+            backgroundOpacity = 0.54f,
+            perAppGlassProfiles = mapOf("com.whatsapp" to 0.34f)
+        )
+        val waGlass = com.example.ime.ui.resolveGlassMaterial(
+            perAppSettings, isDark = false, liveBlurActive = true, hostPackageName = "com.whatsapp"
+        )
+        val otherGlass = com.example.ime.ui.resolveGlassMaterial(
+            perAppSettings, isDark = false, liveBlurActive = true, hostPackageName = "com.android.chrome"
+        )
+        assertEquals(0.34f, waGlass.backgroundAlpha, 0.001f)
+        assertTrue(otherGlass.backgroundAlpha > waGlass.backgroundAlpha + 0.08f)
+
+        // Performance tier CRITICAL disables blur factor and dynamic light trail
+        val trailSettings = com.example.data.KeyboardSettings(dynamicLightTrailEnabled = true)
+        val normalGlass = com.example.ime.ui.resolveGlassMaterial(trailSettings, false, true, com.example.ime.PerformanceTier.NORMAL)
+        val criticalGlass = com.example.ime.ui.resolveGlassMaterial(trailSettings, false, true, com.example.ime.PerformanceTier.CRITICAL)
+        assertTrue(normalGlass.dynamicLightTrailActive)
+        assertTrue(!criticalGlass.dynamicLightTrailActive)
+        assertEquals(0f, criticalGlass.blurFactor, 0.001f)
     }
 
     @Test

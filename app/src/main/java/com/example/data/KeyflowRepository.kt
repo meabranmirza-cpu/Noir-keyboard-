@@ -38,6 +38,8 @@ class KeyflowRepository private constructor(context: Context) {
     suspend fun saveCustomThemes(themes: List<CustomThemeRecord>, activeId: String?) = prefs.saveCustomThemes(themes, activeId)
     suspend fun applyCustomTheme(theme: CustomThemeRecord) = prefs.applyCustomTheme(theme)
     suspend fun updateFloat(key: String, value: Float) = prefs.updateFloat(key, value)
+    suspend fun updatePerAppGlassOverride(packageName: String, opacity: Float?) =
+        prefs.updatePerAppGlassOverride(packageName, opacity)
     suspend fun updateEnabledLanguages(languages: List<KeyboardLanguage>) = prefs.updateEnabledLanguages(languages)
     suspend fun updateActiveLanguage(language: KeyboardLanguage) = prefs.updateActiveLanguage(language)
     suspend fun setToggle(key: String, value: Boolean) = prefs.setBoolean(key, value)

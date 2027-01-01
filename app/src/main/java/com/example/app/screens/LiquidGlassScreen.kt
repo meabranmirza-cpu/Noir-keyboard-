@@ -88,6 +88,7 @@ fun LiquidGlassScreen(
     onDeleteCustomTheme: (String) -> Unit,
     onSetFloat: (String, Float) -> Unit,
     onSetToggle: (String, Boolean) -> Unit,
+    onSetPerAppGlassOverride: (String, Float?) -> Unit = { _, _ -> },
     onBack: () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -142,38 +143,64 @@ fun LiquidGlassScreen(
                                 }
                             }
                         }
-                        KeyboardSurface(
-                            state = preview.toUiState(settings, emptyList()),
-                            onKeyPress = preview::onKeyPress,
-                            onAlternateSelected = preview::onAlternateSelected,
-                            onSwipeTrailCompleted = preview::onSwipeTrailCompleted,
-                            onSuggestionSelected = preview::onSuggestionSelected,
-                            onUndoCorrection = preview::onUndoAutoCorrection,
-                            onEmojiSelected = preview::onEmojiSelected,
-                            onToggleEmoji = preview::toggleEmoji,
-                            onToggleClipboard = preview::toggleClipboard,
-                            onToggleTextEdit = preview::toggleTextEdit,
-                            onTextEditAction = { preview.onTextEditAction(it) },
-                            onCloseOverlay = preview::closeOverlay,
-                            onClipboardPaste = preview::onClipboardPaste,
-                            onClipboardPin = {},
-                            onClipboardDelete = {},
-                            onClipboardClear = {},
-                            onVoiceClick = {},
-                            onToggleOneHanded = {},
-                            onSetOneHanded = {},
-                            onOpenSettings = {},
-                            onSwitchLanguageLongPress = { preview.setLanguageMenuVisible(true) },
-                            onSelectLanguage = preview::selectLanguage,
-                            onDismissLanguageMenu = { preview.setLanguageMenuVisible(false) },
-                            onSpaceDragStart = preview::onSpaceDragStart,
-                            onSpaceDragDelta = preview::onSpaceDragDelta,
-                            onSpaceDragEnd = preview::onSpaceDragEnd,
-                            applyNavigationBarInsets = false,
-                            modifier = Modifier.clip(RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp))
-                        )
+                        // Preview backdrop sample demonstrates real glass translucency (live IME uses actual host app behind window)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        if (systemDark) {
+                                            listOf(Color(0xFF1B3A5C), Color(0xFF3E2B5C), Color(0xFF17454D))
+                                        } else {
+                                            listOf(Color(0xFFDCEBFF), Color(0xFFF3E2F8), Color(0xFFD9F2EA))
+                                        }
+                                    )
+                                )
+                        ) {
+                            KeyboardSurface(
+                                state = preview.toUiState(settings, emptyList()),
+                                onKeyPress = preview::onKeyPress,
+                                onAlternateSelected = preview::onAlternateSelected,
+                                onSwipeTrailCompleted = preview::onSwipeTrailCompleted,
+                                onSuggestionSelected = preview::onSuggestionSelected,
+                                onUndoCorrection = preview::onUndoAutoCorrection,
+                                onEmojiSelected = preview::onEmojiSelected,
+                                onToggleEmoji = preview::toggleEmoji,
+                                onToggleClipboard = preview::toggleClipboard,
+                                onToggleTextEdit = preview::toggleTextEdit,
+                                onTextEditAction = { preview.onTextEditAction(it) },
+                                onCloseOverlay = preview::closeOverlay,
+                                onClipboardPaste = preview::onClipboardPaste,
+                                onClipboardPin = {},
+                                onClipboardDelete = {},
+                                onClipboardClear = {},
+                                onVoiceClick = {},
+                                onToggleOneHanded = {},
+                                onSetOneHanded = {},
+                                onOpenSettings = {},
+                                onSwitchLanguageLongPress = { preview.setLanguageMenuVisible(true) },
+                                onSelectLanguage = preview::selectLanguage,
+                                onDismissLanguageMenu = { preview.setLanguageMenuVisible(false) },
+                                onSpaceDragStart = preview::onSpaceDragStart,
+                                onSpaceDragDelta = preview::onSpaceDragDelta,
+                                onSpaceDragEnd = preview::onSpaceDragEnd,
+                                applyNavigationBarInsets = false,
+                                modifier = Modifier.clip(RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp))
+                            )
+                        }
                     }
                 }
+                val liveBlurSupported = remember {
+                    android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+                }
+                IosSectionFooter(
+                    if (liveBlurSupported) {
+                        "Preview uses a sample backdrop. The live keyboard uses Android 12+ cross-window blur over the actual app when supported by your device."
+                    } else {
+                        "Preview uses a sample backdrop. On Android 7–11, the live keyboard uses lightweight translucent frosted tinting over the active app."
+                    }
+                )
             }
 
             // 10 Built-in Theme Presets
@@ -291,6 +318,22 @@ fun LiquidGlassScreen(
                 IosSectionHeader("Glass & Keycap Controls")
                 IosGroupedCard {
                     IosSliderRow(
+                        title = "Background Visibility",
+                        valueLabel = "${(settings.backgroundVisibilityLevel * 100).roundToInt()}%",
+                        value = settings.backgroundVisibilityLevel,
+                        valueRange = 0f..1f,
+                        onValueChange = { onSetFloat("bg_visibility", it) }
+                    )
+                    IosRowDivider()
+                    IosSliderRow(
+                        title = "Glass Tint Strength",
+                        valueLabel = "${(settings.glassTintStrength * 100).roundToInt()}%",
+                        value = settings.glassTintStrength,
+                        valueRange = 0f..1f,
+                        onValueChange = { onSetFloat("glass_tint", it) }
+                    )
+                    IosRowDivider()
+                    IosSliderRow(
                         title = "Glass Intensity",
                         valueLabel = "${(settings.glassIntensity * 100).roundToInt()}%",
                         value = settings.glassIntensity,
@@ -302,7 +345,7 @@ fun LiquidGlassScreen(
                         title = "Key Surface Opacity",
                         valueLabel = "${(settings.keySurfaceOpacity * 100).roundToInt()}%",
                         value = settings.keySurfaceOpacity,
-                        valueRange = 0.60f..1.0f,
+                        valueRange = 0.40f..1.0f,
                         onValueChange = { onSetFloat("key_opacity", it) }
                     )
                     IosRowDivider()
@@ -310,7 +353,7 @@ fun LiquidGlassScreen(
                         title = "Background Opacity",
                         valueLabel = "${(settings.backgroundOpacity * 100).roundToInt()}%",
                         value = settings.backgroundOpacity,
-                        valueRange = 0.55f..1.0f,
+                        valueRange = 0.25f..1.0f,
                         onValueChange = { onSetFloat("bg_opacity", it) }
                     )
                     IosRowDivider()
@@ -371,6 +414,108 @@ fun LiquidGlassScreen(
                     )
                 }
                 IosSectionFooter("Choose Classic or enable Reduce Transparency below for solid high-speed surfaces.")
+            }
+
+            item {
+                IosSectionHeader("Living Flow & Contour Glow")
+                IosGroupedCard {
+                    IosToggleRow(
+                        title = "Contour Glow Rim",
+                        subtitle = "Luminous hairline lighting along keycaps, capsules, and popups",
+                        checked = settings.contourGlowEnabled,
+                        onCheckedChange = { onSetToggle("contour_glow", it) }
+                    )
+                    if (settings.contourGlowEnabled) {
+                        IosRowDivider()
+                        IosSliderRow(
+                            title = "Contour Glow Intensity",
+                            valueLabel = "${(settings.contourGlowIntensity * 100).roundToInt()}%",
+                            value = settings.contourGlowIntensity,
+                            valueRange = 0f..1f,
+                            onValueChange = { onSetFloat("contour_glow_intensity", it) }
+                        )
+                    }
+                    IosRowDivider()
+                    IosToggleRow(
+                        title = "Living Flow Motion",
+                        subtitle = "Elastic spring responses and fluid capsule transitions",
+                        checked = settings.livingFlowEnabled,
+                        onCheckedChange = { onSetToggle("living_flow", it) }
+                    )
+                    IosRowDivider()
+                    IosToggleRow(
+                        title = "Dynamic Light Trail",
+                        subtitle = "Subtle light follow effect during active gestures (auto-off in low-power)",
+                        checked = settings.dynamicLightTrailEnabled,
+                        onCheckedChange = { onSetToggle("dynamic_light_trail", it) }
+                    )
+                }
+            }
+
+            item {
+                val commonApps = remember {
+                    listOf(
+                        "com.whatsapp" to "WhatsApp",
+                        "com.facebook.orca" to "Messenger",
+                        "com.instagram.android" to "Instagram",
+                        "org.telegram.messenger" to "Telegram",
+                        "com.android.chrome" to "Chrome",
+                        "com.google.android.gm" to "Gmail",
+                        "com.google.android.apps.messaging" to "Messages"
+                    )
+                }
+                IosSectionHeader("Per-App Glass Overrides")
+                IosGroupedCard {
+                    commonApps.forEachIndexed { idx, (pkg, name) ->
+                        if (idx > 0) IosRowDivider()
+                        val override = settings.perAppGlassProfiles[pkg]
+                        val displayValue = override ?: settings.backgroundOpacity
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (override != null) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = if (override != null) "Custom ${(override * 100).roundToInt()}%" else "Global",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontSize = 12.sp,
+                                        color = if (override != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (override != null) {
+                                        TextButton(
+                                            onClick = { onSetPerAppGlassOverride(pkg, null) },
+                                            modifier = Modifier.minimumInteractiveComponentSize()
+                                        ) {
+                                            Text("Reset", fontSize = 12.sp)
+                                        }
+                                    }
+                                }
+                            }
+                            IosSliderRow(
+                                title = "Tray Opacity",
+                                valueLabel = "${(displayValue * 100).roundToInt()}%",
+                                value = displayValue,
+                                valueRange = 0.25f..1.0f,
+                                onValueChange = { onSetPerAppGlassOverride(pkg, it) }
+                            )
+                        }
+                    }
+                }
+                IosSectionFooter("Automatically adjusts keyboard tray translucency when typing inside each app.")
             }
 
             // Custom Themes Manager (Save, Rename, Duplicate, Edit/Overwrite, Delete)

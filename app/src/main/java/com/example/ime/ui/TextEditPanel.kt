@@ -73,7 +73,7 @@ fun TextEditPanel(
         modifier = Modifier
             .fillMaxWidth()
             .height(panelHeight)
-            .background(colors.background)
+            .background(if (glass.isGlassActive) Color.Transparent else colors.background)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {

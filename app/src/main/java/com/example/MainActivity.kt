@@ -358,6 +358,7 @@ private fun KeyflowCompanionApp(
                     onDeleteCustomTheme = vm::deleteCustomTheme,
                     onSetFloat = vm::setFloat,
                     onSetToggle = vm::setToggle,
+                    onSetPerAppGlassOverride = vm::setPerAppGlassOverride,
                     onBack = { currentRoute = previousTab }
                 )
 

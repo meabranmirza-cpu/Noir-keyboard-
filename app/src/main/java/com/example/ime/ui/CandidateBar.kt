@@ -140,7 +140,7 @@ fun CandidateBar(
             .fillMaxWidth()
             .height(46.dp)
             .clipToBounds()
-            .background(colors.candidateBarBg),
+            .background(if (glass.isGlassActive) Color.Transparent else colors.candidateBarBg),
         contentAlignment = Alignment.Center
     ) {
         when {

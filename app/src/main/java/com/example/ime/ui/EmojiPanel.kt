@@ -296,7 +296,7 @@ fun EmojiPanel(
         modifier = Modifier
             .fillMaxWidth()
             .height(effectivePanelHeight)
-            .background(colors.background)
+            .background(Color.Transparent)
             .padding(top = 4.dp)
             .testTag("emoji_panel")
     ) {

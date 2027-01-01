@@ -144,8 +144,20 @@ fun KeyboardSurface(
             AppearanceMode.AUTOMATIC -> systemDark
         }
     }
-    val glass = remember(state.settings, isDark) {
-        resolveGlassMaterial(state.settings, isDark)
+    val glass = remember(
+        state.settings,
+        isDark,
+        state.liveBlurSupported,
+        state.performanceTier,
+        state.hostPackageName
+    ) {
+        resolveGlassMaterial(
+            settings = state.settings,
+            isDark = isDark,
+            liveBlurActive = state.liveBlurSupported,
+            performanceTier = state.performanceTier,
+            hostPackageName = state.hostPackageName
+        )
     }
     val rawColors = remember(glass) {
         resolveKeyboardColors(glass)
@@ -219,10 +231,27 @@ fun KeyboardSurface(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(0.75.dp)
+                        .height(if (glass.contourGlowAlpha > 0.08f) 1.2.dp else 0.8.dp)
                         .background(
-                            if (glass.isDark) androidx.compose.ui.graphics.Color.White.copy(alpha = if (glass.isGlassActive) 0.14f else 0.08f)
-                            else androidx.compose.ui.graphics.Color.White.copy(alpha = if (glass.isGlassActive) 0.65f else 0.35f)
+                            if (glass.contourGlowAlpha > 0.08f) {
+                                glass.contourGlowBrush
+                            } else if (glass.isDark) {
+                                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                    listOf(
+                                        androidx.compose.ui.graphics.Color.White.copy(alpha = if (glass.isGlassActive) 0.16f else 0.08f),
+                                        androidx.compose.ui.graphics.Color.White.copy(alpha = if (glass.isGlassActive) 0.34f else 0.10f),
+                                        androidx.compose.ui.graphics.Color.White.copy(alpha = if (glass.isGlassActive) 0.16f else 0.08f)
+                                    )
+                                )
+                            } else {
+                                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                    listOf(
+                                        androidx.compose.ui.graphics.Color.White.copy(alpha = if (glass.isGlassActive) 0.45f else 0.25f),
+                                        androidx.compose.ui.graphics.Color.White.copy(alpha = if (glass.isGlassActive) 0.92f else 0.40f),
+                                        androidx.compose.ui.graphics.Color.White.copy(alpha = if (glass.isGlassActive) 0.45f else 0.25f)
+                                    )
+                                )
+                            }
                         )
                 )
             }
@@ -747,11 +776,14 @@ fun KeyboardSurface(
             }
         }
 
-        // Ultra-fast zero-IPC single-layer off-white Liquid Glass key preview popup
+        // Ultra-fast zero-IPC translucent Liquid Glass × Living Flow key preview popup
         FastKeyPopupOverlay(
             state = fastPopupState,
             isDark = colors.isDark,
             cornerRadiusDp = (glass.cornerRadiusDp + 5f).coerceAtMost(16f).dp,
+            glassAlpha = glass.popupAlpha,
+            contourGlowAlpha = glass.contourGlowAlpha,
+            accentColor = glass.accentColor,
             modifier = Modifier.matchParentSize()
         )
 

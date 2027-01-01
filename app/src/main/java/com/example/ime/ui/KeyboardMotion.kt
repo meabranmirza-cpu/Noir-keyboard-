@@ -27,7 +27,10 @@ import kotlin.math.roundToInt
 data class KeyboardMotionSpec(
     val mode: AnimationMode = AnimationMode.ANIMATION_BOOST,
     val reduceMotion: Boolean = false,
-    val intensity: Float = 1.0f
+    val intensity: Float = 1.0f,
+    val livingFlowEnabled: Boolean = true,
+    val contourGlowEnabled: Boolean = true,
+    val dynamicLightTrailEnabled: Boolean = false
 ) {
     val effectiveMode: AnimationMode
         get() = if (reduceMotion || intensity <= 0.05f) AnimationMode.REDUCE_MOTION else mode
@@ -80,6 +83,15 @@ data class KeyboardMotionSpec(
     /** Subtle vertical slide distance divisor for layout transitions (0 = fade only). */
     val layoutSlideEnabled: Boolean
         get() = effectiveMode == AnimationMode.ANIMATION_BOOST || effectiveMode == AnimationMode.BALANCED
+
+    /** Whether luminous Living Flow contour rim response is active. */
+    val isContourGlowActive: Boolean
+        get() = contourGlowEnabled && isActive
+
+    /** Whether subtle trailing press highlight is allowed (never on Lightweight/Reduce Motion). */
+    val isLightTrailActive: Boolean
+        get() = dynamicLightTrailEnabled && livingFlowEnabled &&
+            (effectiveMode == AnimationMode.ANIMATION_BOOST || effectiveMode == AnimationMode.BALANCED)
 
     val iosEaseOut = CubicBezierEasing(0.20f, 1.0f, 0.34f, 1.0f)
     val iosEaseInOut = CubicBezierEasing(0.32f, 0.0f, 0.24f, 1.0f)
@@ -217,6 +229,29 @@ data class KeyboardMotionSpec(
         tween(durationMillis = screenTransitionDurationMs, easing = iosEaseOut)
     }
 
+    /** Elastic spring for Living Flow capsule/button feedback. */
+    fun <T> elasticButtonSpring(): FiniteAnimationSpec<T> = when {
+        !isActive || !livingFlowEnabled -> snap()
+        isLightweight -> tween(durationMillis = keyPressDurationMs, easing = iosEaseOut)
+        isBalanced -> spring(dampingRatio = 0.78f, stiffness = 920f)
+        else -> spring(dampingRatio = 0.56f, stiffness = 780f)
+    }
+
+    /** Smooth response curve for luminous Contour Glow transitions. */
+    fun <T> contourGlowTween(): FiniteAnimationSpec<T> = if (!isContourGlowActive) {
+        snap()
+    } else {
+        tween(durationMillis = (110 + (intensity * 90)).roundToInt(), easing = iosEaseInOut)
+    }
+
+    /** Fluid Fusion spec for elastic keyboard panel/mode morphing. */
+    fun <T> fluidPanelTransitionSpec(): FiniteAnimationSpec<T> = when {
+        !isActive -> snap()
+        !livingFlowEnabled || isLightweight -> tween(durationMillis = panelDurationMs, easing = iosEaseOut)
+        isBalanced -> spring(dampingRatio = 0.84f, stiffness = 520f)
+        else -> spring(dampingRatio = 0.68f, stiffness = 420f)
+    }
+
     companion object {
         fun from(
             settings: KeyboardSettings,
@@ -243,7 +278,11 @@ data class KeyboardMotionSpec(
             return KeyboardMotionSpec(
                 mode = adaptedMode,
                 reduceMotion = effectiveReduce,
-                intensity = adaptedIntensity
+                intensity = adaptedIntensity,
+                livingFlowEnabled = settings.livingFlowEnabled && performanceTier != com.example.ime.PerformanceTier.CRITICAL,
+                contourGlowEnabled = settings.contourGlowEnabled && !settings.reduceTransparency,
+                dynamicLightTrailEnabled = settings.dynamicLightTrailEnabled &&
+                    performanceTier == com.example.ime.PerformanceTier.NORMAL
             )
         }
     }

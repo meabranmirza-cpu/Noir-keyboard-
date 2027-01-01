@@ -93,6 +93,8 @@ class KeyflowViewModel(application: Application) : AndroidViewModel(application)
     fun applyThemePreset(preset: com.example.data.KeyboardThemePreset) = viewModelScope.launch { repo.applyThemePreset(preset) }
     fun setCustomGradientIndex(index: Int) = viewModelScope.launch { repo.updateCustomGradientIndex(index) }
     fun setFloat(key: String, value: Float) = viewModelScope.launch { repo.updateFloat(key, value) }
+    fun setPerAppGlassOverride(packageName: String, opacity: Float?) =
+        viewModelScope.launch { repo.updatePerAppGlassOverride(packageName, opacity) }
 
     fun saveCurrentAsCustomTheme(name: String) = viewModelScope.launch {
         val s = settings.value
